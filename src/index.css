@@ -1,0 +1,170 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --mv-blue: #2563EB;
+  --mv-blue-deep: #0A2242;
+  --mv-sky: #0EA5E9;
+  --mv-emerald: #0D9488;
+  --mv-emerald-bright: #10B981;
+  --mv-surface: #FFFFFF;
+  --mv-canvas: #EEF5FC;
+  --mv-border: #DCE7F5;
+}
+
+.dark {
+  --mv-surface: #0F172A;
+  --mv-canvas: #020617;
+  --mv-border: #1E293B;
+}
+
+body {
+  font-family: 'DM Sans', system-ui, -apple-system, sans-serif;
+  background-color: var(--mv-canvas);
+}
+
+h1, h2, h3, h4, .font-display {
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+}
+
+.font-mono, code, pre, .tabular-nums {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.mv-glass {
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+/* Soft ice-blue clinical workspace canvas */
+.mv-workspace-bg {
+  background:
+    radial-gradient(circle at 12% 10%, rgba(56, 189, 248, 0.14), transparent 36%),
+    radial-gradient(circle at 88% 18%, rgba(37, 99, 235, 0.1), transparent 38%),
+    linear-gradient(180deg, #ECF4FC 0%, #F3F8FE 50%, #EAF2FB 100%);
+}
+
+.dark .mv-workspace-bg {
+  background:
+    radial-gradient(circle at 12% 10%, rgba(14, 165, 233, 0.08), transparent 38%),
+    radial-gradient(circle at 88% 18%, rgba(37, 99, 235, 0.08), transparent 40%),
+    #020617;
+}
+
+/* Deep royal navy sidebar matching MediVault reference */
+.mv-sidebar-navy {
+  background: linear-gradient(180deg, #071A36 0%, #0B274F 52%, #0F3568 100%);
+}
+
+.mv-nav-active {
+  background: linear-gradient(90deg, #2563EB 0%, #0EA5E9 100%);
+  color: #FFFFFF;
+  box-shadow: 0 8px 20px -6px rgba(37, 99, 235, 0.6);
+}
+
+.mv-card {
+  background-color: rgba(255, 255, 255, 0.94);
+  border: 1px solid var(--mv-border);
+  border-radius: 18px;
+  box-shadow: 0 10px 28px -14px rgba(15, 39, 73, 0.12), 0 1px 3px rgba(15, 39, 73, 0.04);
+  transition: border-color 180ms cubic-bezier(0.16, 1, 0.3, 1), transform 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms ease;
+}
+
+.dark .mv-card {
+  background-color: rgba(15, 23, 42, 0.95);
+  box-shadow: 0 12px 30px -16px rgba(0, 0, 0, 0.55);
+}
+
+.mv-tile {
+  background: linear-gradient(180deg, #F3F8FF 0%, #EAF2FD 100%);
+  border: 1px solid #D9E8FA;
+  border-radius: 16px;
+  transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
+}
+
+.mv-tile:hover {
+  transform: translateY(-2px);
+  border-color: #93C5FD;
+  box-shadow: 0 10px 20px -12px rgba(37, 99, 235, 0.3);
+}
+
+.dark .mv-tile {
+  background: linear-gradient(180deg, rgba(30, 41, 59, 0.85) 0%, rgba(15, 23, 42, 0.95) 100%);
+  border-color: #1E293B;
+}
+
+.dark .mv-tile:hover {
+  border-color: #38BDF8;
+}
+
+.mv-btn-primary {
+  background: linear-gradient(90deg, #2563EB 0%, #0EA5E9 100%);
+  color: #FFFFFF;
+  box-shadow: 0 6px 16px -6px rgba(37, 99, 235, 0.45);
+  transition: filter 160ms ease, transform 160ms ease;
+}
+
+.mv-btn-primary:hover {
+  filter: brightness(1.06);
+}
+
+.mv-btn-emerald {
+  background: linear-gradient(90deg, #0D9488 0%, #10B981 100%);
+  color: #FFFFFF;
+  box-shadow: 0 6px 16px -6px rgba(13, 148, 136, 0.4);
+  transition: filter 160ms ease;
+}
+
+.mv-btn-emerald:hover {
+  filter: brightness(1.06);
+}
+
+/* Hero clinical banner & Digital Health Card surfaces */
+.mv-hero-banner {
+  background: linear-gradient(125deg, #061A38 0%, #0A2E63 48%, #0E56A8 100%);
+  color: #FFFFFF;
+  border-radius: 20px;
+  box-shadow: 0 18px 36px -16px rgba(7, 29, 64, 0.55);
+}
+
+.mv-health-card {
+  background: linear-gradient(135deg, #071E3E 0%, #0C3F82 52%, #0D847B 100%);
+  color: #FFFFFF;
+  border-radius: 20px;
+  box-shadow: 0 16px 34px -14px rgba(11, 94, 215, 0.38);
+}
+
+.mv-security-bar {
+  background: linear-gradient(90deg, #061A38 0%, #0C2F63 55%, #09244D 100%);
+  color: #FFFFFF;
+  border-radius: 18px;
+  box-shadow: 0 12px 26px -14px rgba(7, 29, 64, 0.5);
+}
+
+/* Smooth fade transition */
+@keyframes mvFadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.mv-fade-in {
+  animation: mvFadeIn 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mv-fade-in, * {
+    animation: none !important;
+    transition-duration: 0ms !important;
+  }
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.35);
+  border-radius: 999px;
+}

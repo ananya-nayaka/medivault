@@ -1,0 +1,6 @@
+{
+  "name": "MediVault – AI-Powered Smart Health QR Card",
+  "description": "Enterprise healthcare SaaS platform with revocable smart health QR cards, six role-based portals, consent-gated medical records, AI report analysis, and audit logging.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

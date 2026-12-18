@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none" role="img" aria-label="MediVault Mark">
+  <defs>
+    <linearGradient id="mvGrad" x1="6" y1="4" x2="42" y2="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B5ED7"/>
+      <stop offset="100%" stop-color="#0D9488"/>
+    </linearGradient>
+  </defs>
+  <path d="M24 3.5L7.5 10.2V22.8C7.5 33.4 14.6 42.1 24 44.5C33.4 42.1 40.5 33.4 40.5 22.8V10.2L24 3.5Z" fill="url(#mvGrad)"/>
+  <path d="M24 6.8L10.5 12.3V22.8C10.5 31.6 16.3 38.9 24 41.1C31.7 38.9 37.5 31.6 37.5 22.8V12.3L24 6.8Z" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="1.2"/>
+  <rect x="21.5" y="14.5" width="5" height="17" rx="1.4" fill="#FFFFFF"/>
+  <rect x="15.5" y="20.5" width="17" height="5" rx="1.4" fill="#FFFFFF"/>
+  <rect x="14.5" y="14" width="3.2" height="3.2" rx="0.7" fill="#99F6E4"/>
+  <rect x="30.3" y="14" width="3.2" height="3.2" rx="0.7" fill="#99F6E4"/>
+  <rect x="30.3" y="29.8" width="3.2" height="3.2" rx="0.7" fill="#99F6E4"/>
+</svg>

@@ -1,0 +1,252 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Shared Security Primitives ----
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'ananya.nayaka1212@gmail.com'
+      );
+    }
+
+    // ---- Entity Validation Blueprints (Synchronized with firebase-blueprint.json) ----
+    function isValidUserPublic(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'role', 'photoUrl', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 && data.uid == userId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && (data.role in ['patient', 'doctor', 'hospital', 'laboratory', 'pharmacy'] || (data.role == 'super_admin' && isAdmin()))
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateInfo(data, userId) {
+      return data.keys().hasAll(['ownerUid', 'patientUid', 'email', 'bloodGroup', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerUid', 'patientUid', 'email', 'phone', 'bloodGroup',
+          'allergies', 'chronicConditions', 'emergencyContactName', 'emergencyContactPhone',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 && data.ownerUid == userId
+        && data.patientUid is string && data.patientUid.size() >= 1 && data.patientUid.size() <= 64 && data.patientUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.bloodGroup in ['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-']
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 40))
+        && (!('allergies' in data) || (data.allergies is string && data.allergies.size() <= 500))
+        && (!('chronicConditions' in data) || (data.chronicConditions is string && data.chronicConditions.size() <= 500))
+        && (!('emergencyContactName' in data) || (data.emergencyContactName is string && data.emergencyContactName.size() <= 120))
+        && (!('emergencyContactPhone' in data) || (data.emergencyContactPhone is string && data.emergencyContactPhone.size() <= 40))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMedicalRecord(data, userId) {
+      return data.keys().hasAll(['ownerUid', 'title', 'category', 'recordDate', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerUid', 'title', 'category', 'recordDate', 'notes', 'createdAt', 'updatedAt'])
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 && data.ownerUid == userId
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.category in ['Blood Report', 'ECG', 'X-ray', 'MRI', 'CT Scan', 'Prescription', 'Other']
+        && data.recordDate is string && data.recordDate.size() >= 4 && data.recordDate.size() <= 32
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQrToken(data, tokenId) {
+      return data.keys().hasAll([
+          'tokenId', 'ownerUid', 'patientUid', 'patientName',
+          'bloodGroup', 'mode', 'status', 'expiresAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'tokenId', 'ownerUid', 'patientUid', 'patientName',
+          'bloodGroup', 'allergies', 'emergencyContact',
+          'mode', 'status', 'expiresAt', 'createdAt', 'updatedAt'
+        ])
+        && data.tokenId is string && data.tokenId.size() >= 4 && data.tokenId.size() <= 64 && data.tokenId == tokenId
+        && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.patientUid is string && data.patientUid.size() >= 4 && data.patientUid.size() <= 64 && data.patientUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.patientName is string && data.patientName.size() >= 1 && data.patientName.size() <= 120
+        && data.bloodGroup in ['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-']
+        && (!('allergies' in data) || (data.allergies is string && data.allergies.size() <= 400))
+        && (!('emergencyContact' in data) || (data.emergencyContact is string && data.emergencyContact.size() <= 160))
+        && data.mode in ['standard', 'emergency']
+        && data.status in ['active', 'revoked']
+        && data.expiresAt is string && data.expiresAt.size() >= 8 && data.expiresAt.size() <= 40
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---- Startup Connectivity Probe ----
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // ---- Admin Registry ----
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list, write: if false;
+    }
+
+    // ---- Users & Subcollections ----
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserPublic(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidUserPublic(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt']))
+        );
+
+      allow delete: if isAdmin();
+
+      // PII-Isolated Private Info
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && docId == 'info'
+          && isOwner(userId)
+          && isValidPrivateInfo(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && docId == 'info'
+          && isValidPrivateInfo(incoming(), userId)
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().patientUid == existing().patientUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'phone', 'bloodGroup', 'allergies', 'chronicConditions',
+              'emergencyContactName', 'emergencyContactPhone', 'updatedAt'
+            ]))
+          );
+
+        allow delete: if isAdmin();
+      }
+
+      // Clinical Records Metadata
+      match /records/{recordId} {
+        allow get: if isValidId(userId) && isValidId(recordId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin()) && resource.data.ownerUid == userId;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(recordId)
+          && isOwner(userId)
+          && isValidMedicalRecord(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(recordId)
+          && isValidMedicalRecord(incoming(), userId)
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'category', 'recordDate', 'notes', 'updatedAt'
+            ]))
+          );
+
+        allow delete: if isVerified() && isValidId(userId) && isValidId(recordId) && (isOwner(userId) || isAdmin());
+      }
+    }
+
+    // ---- Signed QR Token Credentials ----
+    match /qrTokens/{tokenId} {
+      allow get: if isValidId(tokenId) && (
+        isAdmin() ||
+        isVerified() ||
+        (resource != null && isSignedIn() && existing().data.ownerUid == request.auth.uid) ||
+        (resource != null && existing().data.status == 'active' && existing().data.mode == 'emergency')
+      );
+
+      allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isAdmin());
+
+      allow create: if isVerified()
+        && isValidId(tokenId)
+        && incoming().ownerUid == request.auth.uid
+        && isValidQrToken(incoming(), tokenId)
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+
+      allow update: if isVerified()
+        && isValidId(tokenId)
+        && isValidQrToken(incoming(), tokenId)
+        && incoming().tokenId == existing().tokenId
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().patientUid == existing().patientUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().data.ownerUid == request.auth.uid
+            && existing().data.status == 'active'
+            && incoming().status == 'revoked'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin();
+    }
+  }
+}

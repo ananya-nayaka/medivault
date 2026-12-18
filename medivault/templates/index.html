@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MediVault – AI-Powered Smart Health QR Card</title>
+  <link rel="stylesheet" href="/static/css/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://unpkg.com/html5-qrcode"></script>
+</head>
+<body>
+  <header class="topbar">
+    <img src="/static/images/medivault-logo.svg" alt="MediVault" height="34" />
+    <div style="display:flex; gap:10px; align-items:center;">
+      <button id="theme-btn" class="btn btn-outline" type="button">Dark Mode</button>
+      <button id="logout-btn" class="btn btn-outline" type="button" style="display:none;">Sign Out</button>
+    </div>
+  </header>
+  <main id="app-root" class="container"></main>
+  <script src="/static/js/app.js"></script>
+</body>
+</html>
