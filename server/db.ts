@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { hashPassword, INSTANCE_ROOT, setQrSigningSecret, signQrToken, verifyQrSignature } from './security.js';
+import { addLegacyQrSigningSecret, hashPassword, INSTANCE_ROOT, signQrToken } from './security.js';
 
 fs.mkdirSync(INSTANCE_ROOT, { recursive: true });
 
@@ -305,15 +305,8 @@ export function initDatabase(): void {
 function ensurePersistentQrSecret(): void {
   const row = db.prepare(`SELECT value FROM system_settings WHERE key = 'qr_signing_secret'`).get() as { value: string } | undefined;
   if (row?.value && row.value.length >= 32) {
-    setQrSigningSecret(row.value);
-    return;
+    addLegacyQrSigningSecret(row.value);
   }
-  if (process.env.VERCEL) {
-    return;
-  }
-  const generated = crypto.randomBytes(32).toString('hex');
-  db.prepare(`INSERT OR REPLACE INTO system_settings (key, value) VALUES ('qr_signing_secret', ?)`).run(generated);
-  setQrSigningSecret(generated);
 }
 
 function cleanupLegacyDemoSeed(): void {
@@ -390,9 +383,9 @@ function resignMismatchedActiveQrTokens(): void {
     )
     .all() as Array<{ id: number; token_id: string; signature: string; mode: string; expires_at: string; patient_uid: string }>;
   for (const row of rows) {
-    if (!verifyQrSignature(row.token_id, row.patient_uid, row.mode, row.expires_at, row.signature)) {
-      const nextSig = signQrToken(row.token_id, row.patient_uid, row.mode, row.expires_at);
-      db.prepare(`UPDATE qr_tokens SET signature = ? WHERE id = ?`).run(nextSig, row.id);
+    const primarySig = signQrToken(row.token_id, row.patient_uid, row.mode, row.expires_at);
+    if (row.signature !== primarySig) {
+      db.prepare(`UPDATE qr_tokens SET signature = ? WHERE id = ?`).run(primarySig, row.id);
     }
   }
 }

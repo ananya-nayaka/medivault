@@ -41,14 +41,16 @@ const SESSION_SECRET =
     ? process.env.SESSION_SECRET
     : deriveFallbackSecret('session');
 
-let qrSigningSecret =
+const qrSigningSecret =
   process.env.QR_SIGNING_SECRET && process.env.QR_SIGNING_SECRET.length >= 16
     ? process.env.QR_SIGNING_SECRET
     : deriveFallbackSecret('qr-signing');
 
-export function setQrSigningSecret(secret: string): void {
-  if (secret && secret.length >= 16 && !(process.env.QR_SIGNING_SECRET && process.env.QR_SIGNING_SECRET.length >= 16)) {
-    qrSigningSecret = secret;
+const legacyQrSigningSecrets = new Set<string>();
+
+export function addLegacyQrSigningSecret(secret: string): void {
+  if (secret && secret.length >= 16 && secret !== qrSigningSecret) {
+    legacyQrSigningSecrets.add(secret);
   }
 }
 
@@ -124,9 +126,19 @@ export function verifySessionToken(token: string): SessionPayload | null {
   }
 }
 
-export function signQrToken(tokenId: string, patientUid: string, mode: string, expiresAtIso: string): string {
+function signQrTokenWithSecret(
+  secret: string,
+  tokenId: string,
+  patientUid: string,
+  mode: string,
+  expiresAtIso: string,
+): string {
   const message = `${tokenId}|${patientUid}|${mode}|${expiresAtIso}`;
-  return crypto.createHmac('sha256', qrSigningSecret).update(message).digest('hex');
+  return crypto.createHmac('sha256', secret).update(message).digest('hex');
+}
+
+export function signQrToken(tokenId: string, patientUid: string, mode: string, expiresAtIso: string): string {
+  return signQrTokenWithSecret(qrSigningSecret, tokenId, patientUid, mode, expiresAtIso);
 }
 
 export function verifyQrSignature(
@@ -136,11 +148,15 @@ export function verifyQrSignature(
   expiresAtIso: string,
   signature: string,
 ): boolean {
-  const expected = signQrToken(tokenId, patientUid, mode, expiresAtIso);
-  const a = Buffer.from(signature);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length) return false;
-  return crypto.timingSafeEqual(a, b);
+  const secretsToTry = [qrSigningSecret, ...legacyQrSigningSecrets];
+  const provided = Buffer.from(signature);
+  for (const secret of secretsToTry) {
+    const expected = Buffer.from(signQrTokenWithSecret(secret, tokenId, patientUid, mode, expiresAtIso));
+    if (provided.length === expected.length && crypto.timingSafeEqual(provided, expected)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export interface SealedQrCardSummary {
@@ -155,8 +171,8 @@ export interface SealedQrCardSummary {
   ep?: string; // emergency_contact_phone
 }
 
-function getQrSealKey(): Buffer {
-  return crypto.createHash('sha256').update(`medivault:qr-seal:${qrSigningSecret}`).digest();
+function getQrSealKey(secret = qrSigningSecret): Buffer {
+  return crypto.createHash('sha256').update(`medivault:qr-seal:${secret}`).digest();
 }
 
 export function sealQrCardSummary(summary: SealedQrCardSummary): string {
@@ -185,12 +201,21 @@ export function unsealQrCardSummary(token: string): SealedQrCardSummary | null {
     const iv = Buffer.from(parts[0], 'base64url');
     const tag = Buffer.from(parts[1], 'base64url');
     const enc = Buffer.from(parts[2], 'base64url');
-    const decipher = crypto.createDecipheriv('aes-256-gcm', getQrSealKey(), iv);
-    decipher.setAuthTag(tag);
-    const plain = Buffer.concat([decipher.update(enc), decipher.final()]).toString('utf8');
-    const parsed = JSON.parse(plain) as SealedQrCardSummary;
-    if (!parsed || typeof parsed.u !== 'string' || typeof parsed.n !== 'string') return null;
-    return parsed;
+    const secretsToTry = [qrSigningSecret, ...legacyQrSigningSecrets];
+    for (const secret of secretsToTry) {
+      try {
+        const decipher = crypto.createDecipheriv('aes-256-gcm', getQrSealKey(secret), iv);
+        decipher.setAuthTag(tag);
+        const plain = Buffer.concat([decipher.update(enc), decipher.final()]).toString('utf8');
+        const parsed = JSON.parse(plain) as SealedQrCardSummary;
+        if (parsed && typeof parsed.u === 'string' && typeof parsed.n === 'string') {
+          return parsed;
+        }
+      } catch {
+        // try next secret
+      }
+    }
+    return null;
   } catch {
     return null;
   }

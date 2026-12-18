@@ -303,23 +303,25 @@ export function bindHospitalEvents(data: HospitalData, tab: string, onRefresh: (
             // fall through to error display
           }
         }
-        const fallbackUid = parsedUid;
+        const errMessage = err instanceof Error ? err.message : 'Failed';
+        const showUidFallback =
+          Boolean(parsedUid) && (errMessage.includes('Verify using Patient ID') || errMessage.includes('verify using Patient ID'));
         if (out) {
           out.innerHTML = `
             <div class="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300 text-xs space-y-2 break-words">
-              <div>${esc(err instanceof Error ? err.message : 'Failed')}</div>
+              <div>${esc(errMessage)}</div>
               ${
-                fallbackUid
-                  ? `<button type="button" id="hosp-qr-fallback-uid" data-uid="${esc(fallbackUid)}" class="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-red-200 dark:border-red-800 text-slate-800 dark:text-slate-100 font-semibold hover:bg-red-100/60">
-                       Verify by Patient ID (${esc(fallbackUid)}) →
+                showUidFallback
+                  ? `<button type="button" id="hosp-qr-fallback-uid" data-uid="${esc(parsedUid)}" class="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-red-200 dark:border-red-800 text-slate-800 dark:text-slate-100 font-semibold hover:bg-red-100/60">
+                       Verify by Patient ID (${esc(parsedUid)}) →
                      </button>`
                   : ''
               }
             </div>
           `;
-          if (fallbackUid) {
+          if (showUidFallback) {
             document.getElementById('hosp-qr-fallback-uid')?.addEventListener('click', (ev) => {
-              const uid = (ev.currentTarget as HTMLElement).dataset.uid || fallbackUid;
+              const uid = (ev.currentTarget as HTMLElement).dataset.uid || parsedUid;
               const inp = document.getElementById('hosp-qr-payload-input') as HTMLTextAreaElement | null;
               if (inp) inp.value = uid;
               void verifyHospitalQr(uid);

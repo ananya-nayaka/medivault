@@ -682,12 +682,21 @@ export function bindDoctorEvents(params: {
               try {
                 await apiFetch('/api/consent/request', {
                   method: 'POST',
-                  body: JSON.stringify({ patientUid: cloudQr.patientUid, purpose: 'QR consultation & clinical review' }),
+                  body: JSON.stringify({
+                    patientUid: cloudQr.patientUid,
+                    purpose: 'QR consultation & clinical review',
+                    patientSummary: {
+                      fullName: cloudQr.patientName,
+                      bloodGroup: cloudQr.bloodGroup,
+                      allergies: cloudQr.allergies,
+                      emergencyContact: cloudQr.emergencyContact,
+                    },
+                  }),
                 });
                 showToast('Consent request sent to patient', 'success');
                 await params.onRefresh();
               } catch (reqErr) {
-                showToast(reqErr instanceof Error ? reqErr.message : 'Patient must also exist in active portal session', 'warning');
+                showToast(reqErr instanceof Error ? reqErr.message : 'Consent request failed', 'warning');
               }
             });
             showToast(`Cloud QR verified for ${cloudQr.patientName}`, 'success');
@@ -697,25 +706,27 @@ export function bindDoctorEvents(params: {
           // continue to fallback card
         }
       }
-      const fallbackUid = parsedUid;
+      const errMessage = err instanceof Error ? err.message : 'Verification failed';
+      const showUidFallback =
+        Boolean(parsedUid) && (errMessage.includes('Verify using Patient ID') || errMessage.includes('verify using Patient ID'));
       if (out) {
         out.innerHTML = `
           <div class="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300 text-xs space-y-2 break-words">
-            <div>${esc(err instanceof Error ? err.message : 'Verification failed')}</div>
+            <div>${esc(errMessage)}</div>
             ${
-              fallbackUid
+              showUidFallback
                 ? `<div class="flex flex-wrap gap-2 pt-1">
-                     <button type="button" id="doc-qr-fallback-uid" data-uid="${esc(fallbackUid)}" class="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-red-200 dark:border-red-800 text-slate-800 dark:text-slate-100 font-semibold hover:bg-red-100/60">
-                       Verify by Patient ID (${esc(fallbackUid)}) →
+                     <button type="button" id="doc-qr-fallback-uid" data-uid="${esc(parsedUid)}" class="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-red-200 dark:border-red-800 text-slate-800 dark:text-slate-100 font-semibold hover:bg-red-100/60">
+                       Verify by Patient ID (${esc(parsedUid)}) →
                      </button>
                    </div>`
                 : ''
             }
           </div>
         `;
-        if (fallbackUid) {
+        if (showUidFallback) {
           document.getElementById('doc-qr-fallback-uid')?.addEventListener('click', (ev) => {
-            const uid = (ev.currentTarget as HTMLElement).dataset.uid || fallbackUid;
+            const uid = (ev.currentTarget as HTMLElement).dataset.uid || parsedUid;
             const inp = document.getElementById('doc-qr-payload-input') as HTMLTextAreaElement | null;
             if (inp) inp.value = uid;
             void verifyPayload(uid);

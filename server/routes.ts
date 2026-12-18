@@ -546,16 +546,40 @@ export function createApiRouter(): express.Router {
         newlyCreated = true;
         const displayName = (fbAccount.displayName || normalizedEmail.split('@')[0] || 'MediVault User').trim();
         const randomPwHash = hashPassword(crypto.randomBytes(24).toString('hex'));
-        const userIns = db
-          .prepare(
-            `INSERT INTO users (email, password_hash, role, full_name, phone, status, avatar_url)
-             VALUES (?, ?, ?, ?, '', 'active', ?)`,
-          )
-          .run(normalizedEmail, randomPwHash, requestedRole, displayName, fbAccount.photoUrl || '');
-        const userId = Number(userIns.lastInsertRowid);
 
-        if (requestedRole === 'patient') {
-          const uid = generateSecureId('MV-PAT-2026');
+        const deterministicPatUid =
+          requestedRole === 'patient' && fbAccount.localId
+            ? `MV-PAT-2026-${crypto.createHash('sha256').update(fbAccount.localId).digest('hex').slice(0, 12).toUpperCase()}`
+            : '';
+
+        const shadowPat =
+          requestedRole === 'patient' && deterministicPatUid
+            ? (db
+                .prepare(
+                  `SELECT pp.user_id FROM patient_profiles pp JOIN users u ON pp.user_id = u.id
+                   WHERE pp.patient_uid = ? AND u.email LIKE '%@vault.medivault.local'`,
+                )
+                .get(deterministicPatUid) as { user_id: number } | undefined)
+            : undefined;
+
+        let userId: number;
+        if (shadowPat) {
+          db.prepare(
+            `UPDATE users SET email = ?, password_hash = ?, full_name = ?, status = 'active', avatar_url = ? WHERE id = ?`,
+          ).run(normalizedEmail, randomPwHash, displayName, fbAccount.photoUrl || '', shadowPat.user_id);
+          userId = shadowPat.user_id;
+        } else {
+          const userIns = db
+            .prepare(
+              `INSERT INTO users (email, password_hash, role, full_name, phone, status, avatar_url)
+               VALUES (?, ?, ?, ?, '', 'active', ?)`,
+            )
+            .run(normalizedEmail, randomPwHash, requestedRole, displayName, fbAccount.photoUrl || '');
+          userId = Number(userIns.lastInsertRowid);
+        }
+
+        if (requestedRole === 'patient' && !shadowPat) {
+          const uid = deterministicPatUid || generateSecureId('MV-PAT-2026');
           const patRes = db
             .prepare(
               `INSERT INTO patient_profiles (user_id, patient_uid, blood_group, emergency_contact_name, emergency_contact_phone, photo_url)
@@ -729,7 +753,14 @@ export function createApiRouter(): express.Router {
       )
       .get(patientId) as Record<string, unknown>;
 
-    const emergencyProfile = db.prepare(`SELECT * FROM emergency_profiles WHERE patient_id = ?`).get(patientId);
+    const emergencyProfile = db.prepare(`SELECT * FROM emergency_profiles WHERE patient_id = ?`).get(patientId) as
+      | {
+          show_blood_group?: number;
+          show_allergies?: number;
+          show_conditions?: number;
+          show_emergency_contact?: number;
+        }
+      | undefined;
     const activeQr = db
       .prepare(`SELECT * FROM qr_tokens WHERE patient_id = ? AND status = 'active' ORDER BY id DESC LIMIT 1`)
       .get(patientId) as { token_id: string; signature: string; mode: string; expires_at: string } | undefined;
@@ -737,16 +768,17 @@ export function createApiRouter(): express.Router {
     let qrDataUrl = '';
     let qrPayload = '';
     if (activeQr) {
+      const isEm = activeQr.mode === 'emergency';
       const sealedRef = sealQrCardSummary({
         u: String(profile.patient_uid),
         n: String(profile.full_name || 'MediVault Patient'),
-        b: String(profile.blood_group || 'O+'),
+        b: isEm && emergencyProfile?.show_blood_group === 0 ? 'Restricted' : String(profile.blood_group || 'O+'),
         d: String(profile.dob || ''),
         g: String(profile.gender || ''),
-        a: String(profile.allergies || ''),
-        c: String(profile.chronic_conditions || ''),
-        en: String(profile.emergency_contact_name || ''),
-        ep: String(profile.emergency_contact_phone || ''),
+        a: isEm && emergencyProfile?.show_allergies === 0 ? 'Restricted' : String(profile.allergies || ''),
+        c: isEm && emergencyProfile?.show_conditions === 0 ? 'Restricted' : String(profile.chronic_conditions || ''),
+        en: isEm && emergencyProfile?.show_emergency_contact === 0 ? 'Restricted' : String(profile.emergency_contact_name || ''),
+        ep: isEm && emergencyProfile?.show_emergency_contact === 0 ? '' : String(profile.emergency_contact_phone || ''),
       });
       qrPayload = JSON.stringify({
         tokenId: activeQr.token_id,
@@ -757,7 +789,7 @@ export function createApiRouter(): express.Router {
         ref: sealedRef,
       });
       qrDataUrl = await QRCode.toDataURL(qrPayload, {
-        width: 360,
+        width: 380,
         margin: 4,
         errorCorrectionLevel: 'M',
         color: { dark: '#0F172A', light: '#FFFFFF' },
@@ -1220,20 +1252,29 @@ export function createApiRouter(): express.Router {
       expiresAt,
     );
 
+    const emergencyProfile = db.prepare(`SELECT * FROM emergency_profiles WHERE patient_id = ?`).get(patientId) as
+      | {
+          show_blood_group?: number;
+          show_allergies?: number;
+          show_conditions?: number;
+          show_emergency_contact?: number;
+        }
+      | undefined;
+    const isEm = qrMode === 'emergency';
     const sealedRef = sealQrCardSummary({
       u: profile.patient_uid,
       n: profile.full_name || req.auth!.fullName || 'MediVault Patient',
-      b: profile.blood_group || 'O+',
+      b: isEm && emergencyProfile?.show_blood_group === 0 ? 'Restricted' : profile.blood_group || 'O+',
       d: profile.dob || '',
       g: profile.gender || '',
-      a: profile.allergies || '',
-      c: profile.chronic_conditions || '',
-      en: profile.emergency_contact_name || '',
-      ep: profile.emergency_contact_phone || '',
+      a: isEm && emergencyProfile?.show_allergies === 0 ? 'Restricted' : profile.allergies || '',
+      c: isEm && emergencyProfile?.show_conditions === 0 ? 'Restricted' : profile.chronic_conditions || '',
+      en: isEm && emergencyProfile?.show_emergency_contact === 0 ? 'Restricted' : profile.emergency_contact_name || '',
+      ep: isEm && emergencyProfile?.show_emergency_contact === 0 ? '' : profile.emergency_contact_phone || '',
     });
     const payload = JSON.stringify({ tokenId, patientUid: profile.patient_uid, sig: signature, mode: qrMode, exp: expiresAt, ref: sealedRef });
     const qrDataUrl = await QRCode.toDataURL(payload, {
-      width: 360,
+      width: 380,
       margin: 4,
       errorCorrectionLevel: 'M',
       color: { dark: '#0F172A', light: '#FFFFFF' },
@@ -1386,9 +1427,11 @@ export function createApiRouter(): express.Router {
         return;
       }
       if (verifyQrSignature(tokenId, embeddedPatientUid, normalizedMode, embeddedExp, sig)) {
+        const unsealed = embeddedRef ? unsealQrCardSummary(embeddedRef) : null;
+        const card = unsealed && unsealed.u.toUpperCase() === embeddedPatientUid ? unsealed : null;
         let pat = db
           .prepare(
-            `SELECT pp.*, u.full_name, u.id as patient_user_id
+            `SELECT pp.*, u.full_name, u.email as user_email, u.id as patient_user_id
              FROM patient_profiles pp JOIN users u ON pp.user_id = u.id
              WHERE pp.patient_uid = ?`,
           )
@@ -1397,6 +1440,7 @@ export function createApiRouter(): express.Router {
               id: number;
               user_id: number;
               patient_user_id: number;
+              user_email: string;
               patient_uid: string;
               dob: string;
               gender: string;
@@ -1410,8 +1454,6 @@ export function createApiRouter(): express.Router {
           | undefined;
 
         if (!pat) {
-          const unsealed = embeddedRef ? unsealQrCardSummary(embeddedRef) : null;
-          const card = unsealed && unsealed.u.toUpperCase() === embeddedPatientUid ? unsealed : null;
           const shadowEmail = `patient-${embeddedPatientUid.toLowerCase()}@vault.medivault.local`;
           const existingShadow = db.prepare(`SELECT id FROM users WHERE email = ?`).get(shadowEmail) as
             | { id: number }
@@ -1451,16 +1493,33 @@ export function createApiRouter(): express.Router {
           ).run(newPatId);
           pat = db
             .prepare(
-              `SELECT pp.*, u.full_name, u.id as patient_user_id
+              `SELECT pp.*, u.full_name, u.email as user_email, u.id as patient_user_id
                FROM patient_profiles pp JOIN users u ON pp.user_id = u.id
                WHERE pp.id = ?`,
             )
             .get(newPatId) as typeof pat;
+        } else if (card && pat.user_email.endsWith('@vault.medivault.local')) {
+          db.prepare(`UPDATE users SET full_name = ? WHERE id = ?`).run(card.n, pat.patient_user_id);
+          db.prepare(
+            `UPDATE patient_profiles
+             SET dob = ?, gender = ?, blood_group = ?, allergies = ?, chronic_conditions = ?,
+                 emergency_contact_name = ?, emergency_contact_phone = ?
+             WHERE id = ?`,
+          ).run(
+            card.d || '',
+            card.g || '',
+            card.b || pat.blood_group || 'O+',
+            card.a || '',
+            card.c || '',
+            card.en || '',
+            card.ep || '',
+            pat.id,
+          );
         }
 
         if (pat) {
           db.prepare(
-            `INSERT INTO qr_tokens (patient_id, token_id, signature, mode, status, expires_at)
+            `INSERT OR IGNORE INTO qr_tokens (patient_id, token_id, signature, mode, status, expires_at)
              VALUES (?, ?, ?, ?, 'active', ?)`,
           ).run(pat.id, tokenId, sig, normalizedMode, embeddedExp);
           tokenRow = db.prepare(`${baseSelect} WHERE qt.token_id = ?`).get(tokenId) as TokenRow | undefined;
@@ -1469,11 +1528,27 @@ export function createApiRouter(): express.Router {
     }
 
     if (!tokenRow) {
+      const patientExistsInVault = embeddedPatientUid
+        ? Boolean(
+            db
+              .prepare(
+                `SELECT pp.id FROM patient_profiles pp
+                 JOIN qr_tokens qt ON qt.patient_id = pp.id
+                 WHERE pp.patient_uid = ? AND qt.status = 'active' LIMIT 1`,
+              )
+              .get(embeddedPatientUid),
+          )
+        : false;
+      const msg = tokenId
+        ? patientExistsInVault
+          ? `QR token (${tokenId}) is no longer active. Verify using Patient ID (${embeddedPatientUid}) or re-download the patient's current QR PNG.`
+          : sig
+          ? `QR token (${tokenId}) was issued in an earlier session or deployment and is not in this active vault. Ask the patient${embeddedPatientUid ? ` (${embeddedPatientUid})` : ''} to open Digital Health Card, refresh/rotate their QR, and scan the updated QR PNG.`
+          : `QR token (${tokenId}) was not found in the active vault. Scan the patient's full QR PNG image or paste the complete QR payload.`
+        : `No active QR card found for Patient ID ${patientUidLookup}. Ensure the patient has an active QR card in this environment.`;
       res.status(404).json({
-        error: tokenId
-          ? `QR token (${tokenId}) was not found in the active vault. Re-download the patient's current QR PNG or verify using Patient ID${embeddedPatientUid ? ` (${embeddedPatientUid})` : ''}.`
-          : `No active QR card found for Patient ID ${patientUidLookup}.`,
-        suggestedPatientUid: embeddedPatientUid || undefined,
+        error: msg,
+        suggestedPatientUid: patientExistsInVault ? embeddedPatientUid : undefined,
       });
       return;
     }
@@ -1649,14 +1724,57 @@ export function createApiRouter(): express.Router {
   });
 
   router.post('/consent/request', requireAuth, requireRole('doctor', 'hospital', 'pharmacy', 'laboratory'), (req: AuthedRequest, res) => {
-    const { patientUid, purpose, scope } = req.body as { patientUid?: string; purpose?: string; scope?: string };
+    const { patientUid, purpose, scope, patientSummary } = req.body as {
+      patientUid?: string;
+      purpose?: string;
+      scope?: string;
+      patientSummary?: { fullName?: string; bloodGroup?: string; allergies?: string; emergencyContact?: string };
+    };
     if (!patientUid) {
       res.status(400).json({ error: 'Patient ID is required.' });
       return;
     }
-    const patient = db
+    const cleanUid = patientUid.trim().toUpperCase();
+    let patient = db
       .prepare(`SELECT id, user_id, patient_uid FROM patient_profiles WHERE patient_uid = ?`)
-      .get(patientUid.trim().toUpperCase()) as { id: number; user_id: number; patient_uid: string } | undefined;
+      .get(cleanUid) as { id: number; user_id: number; patient_uid: string } | undefined;
+    if (!patient && patientSummary && /^MV-PAT-[A-Z0-9-]+$/i.test(cleanUid)) {
+      const shadowEmail = `patient-${cleanUid.toLowerCase()}@vault.medivault.local`;
+      const existingShadow = db.prepare(`SELECT id FROM users WHERE email = ?`).get(shadowEmail) as { id: number } | undefined;
+      let shadowUserId = existingShadow?.id;
+      if (!shadowUserId) {
+        const insUser = db
+          .prepare(
+            `INSERT INTO users (email, password_hash, role, full_name, phone, status)
+             VALUES (?, ?, 'patient', ?, '', 'active')`,
+          )
+          .run(
+            shadowEmail,
+            hashPassword(crypto.randomBytes(24).toString('hex')),
+            (patientSummary.fullName || 'MediVault Patient').slice(0, 120),
+          );
+        shadowUserId = Number(insUser.lastInsertRowid);
+      }
+      const insPat = db
+        .prepare(
+          `INSERT INTO patient_profiles (
+             user_id, patient_uid, blood_group, allergies, emergency_contact_name
+           ) VALUES (?, ?, ?, ?, ?)`,
+        )
+        .run(
+          shadowUserId,
+          cleanUid,
+          (patientSummary.bloodGroup || 'O+').slice(0, 8),
+          (patientSummary.allergies || '').slice(0, 400),
+          (patientSummary.emergencyContact || '').slice(0, 160),
+        );
+      const newPatId = Number(insPat.lastInsertRowid);
+      db.prepare(
+        `INSERT INTO emergency_profiles (patient_id, critical_instructions)
+         VALUES (?, 'Synced from Cloud Firestore QR verification.')`,
+      ).run(newPatId);
+      patient = { id: newPatId, user_id: shadowUserId, patient_uid: cleanUid };
+    }
     if (!patient) {
       res.status(404).json({ error: 'Patient ID not found.' });
       return;
