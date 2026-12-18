@@ -1,5 +1,7 @@
 import Chart from 'chart.js/auto';
 import { apiFetch, esc, showToast } from '../utils/api';
+import { decodeQrFromImageFile } from '../utils/qrDecode';
+import { lookupQrTokenInFirestore } from '../utils/firebaseVault';
 import type { NavItem } from '../components/shell';
 
 export const HOSPITAL_NAV: NavItem[] = [
@@ -75,10 +77,17 @@ export function renderHospitalView(data: HospitalData, tab: string, searchQuery:
           </div>
           <div class="lg:col-span-5 mv-card p-6 space-y-3">
             <h3 class="text-base font-bold">Hospital QR Verification</h3>
-            <p class="text-xs text-slate-500">Verify a patient's Health QR token at front-desk check-in.</p>
+            <p class="text-xs text-slate-500">Verify a patient's Health QR token, QR image, or Patient ID at front-desk check-in.</p>
+            <div id="hosp-qr-scan-host" class="fixed -left-[9999px] top-0 w-72 h-72 opacity-0 pointer-events-none"></div>
             <form id="hosp-qr-form" class="space-y-3">
-              <textarea name="rawPayload" rows="3" required placeholder='Paste QR JSON or Token ID' class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono"></textarea>
-              <button type="submit" class="w-full mv-btn-primary py-2 rounded-xl text-xs font-semibold">Verify Check-In QR</button>
+              <textarea id="hosp-qr-payload-input" name="rawPayload" rows="3" required placeholder='Paste QR JSON, Token ID (QR-...), or Patient ID (MV-PAT-...)' class="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono"></textarea>
+              <div class="flex flex-wrap gap-2">
+                <button type="submit" class="flex-1 mv-btn-primary py-2 px-3 rounded-xl text-xs font-semibold">Verify Check-In QR</button>
+                <label class="mv-btn-emerald px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer inline-flex items-center">
+                  Scan QR Image
+                  <input id="hosp-qr-file-input" type="file" accept="image/*" class="hidden" />
+                </label>
+              </div>
             </form>
             <div id="hosp-qr-result"></div>
           </div>
@@ -199,10 +208,11 @@ export function bindHospitalEvents(data: HospitalData, tab: string, onRefresh: (
         }),
       );
     }
-    document.getElementById('hosp-qr-form')?.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const fd = new FormData(e.target as HTMLFormElement);
+    const verifyHospitalQr = async (rawPayload: string) => {
       const out = document.getElementById('hosp-qr-result');
+      if (out) {
+        out.innerHTML = `<div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 text-xs text-slate-500">Verifying patient check-in QR...</div>`;
+      }
       try {
         const res = await apiFetch<{
           accessLevel: string;
@@ -219,7 +229,7 @@ export function bindHospitalEvents(data: HospitalData, tab: string, onRefresh: (
           };
         }>('/api/qr/verify', {
           method: 'POST',
-          body: JSON.stringify({ rawPayload: fd.get('rawPayload') }),
+          body: JSON.stringify({ rawPayload }),
         });
         const pt = res.patient;
         const upcoming = data.appointments.filter(
@@ -246,7 +256,81 @@ export function bindHospitalEvents(data: HospitalData, tab: string, onRefresh: (
         }
         showToast(`Checked in ${pt.full_name}`, 'success');
       } catch (err) {
-        if (out) out.innerHTML = `<div class="p-3 rounded-lg bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 text-xs">${esc(err instanceof Error ? err.message : 'Failed')}</div>`;
+        let parsedUid = '';
+        let parsedTokenId = rawPayload.trim();
+        try {
+          const parsed = JSON.parse(rawPayload.trim()) as { patientUid?: string; tokenId?: string };
+          if (parsed.patientUid) parsedUid = parsed.patientUid.trim().toUpperCase();
+          if (parsed.tokenId) parsedTokenId = parsed.tokenId.trim().toUpperCase();
+        } catch {
+          const qrMatch = rawPayload.match(/\b(QR-[A-Z0-9-]+)\b/i);
+          const patMatch = rawPayload.match(/\b(MV-PAT-[A-Z0-9-]+)\b/i);
+          if (qrMatch) parsedTokenId = qrMatch[1].toUpperCase();
+          if (patMatch) parsedUid = patMatch[1].toUpperCase();
+        }
+        if (/^QR-/i.test(parsedTokenId)) {
+          try {
+            const cloudQr = await lookupQrTokenInFirestore(parsedTokenId.toUpperCase());
+            if (cloudQr && out) {
+              out.innerHTML = `
+                <div class="p-3.5 rounded-xl bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900 text-xs space-y-1.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="font-bold text-blue-800 dark:text-blue-300">CLOUD QR CHECK-IN · ${esc(cloudQr.status.toUpperCase())}</span>
+                    <span class="font-mono text-[11px] text-blue-700 dark:text-blue-400">${esc(cloudQr.tokenId)}</span>
+                  </div>
+                  <div class="text-sm font-bold text-slate-900 dark:text-white">${esc(cloudQr.patientName)} <span class="font-mono text-xs font-normal text-slate-500">(${esc(cloudQr.patientUid)})</span></div>
+                  <div><strong>Blood Group:</strong> ${esc(cloudQr.bloodGroup)}</div>
+                  <div><strong>Allergies:</strong> ${esc(cloudQr.allergies || 'None recorded')}</div>
+                  <div><strong>Emergency Contact:</strong> ${esc(cloudQr.emergencyContact || 'Not set')}</div>
+                </div>
+              `;
+              showToast(`Cloud check-in verified for ${cloudQr.patientName}`, 'success');
+              return;
+            }
+          } catch {
+            // fall through to error display
+          }
+        }
+        const fallbackUid = parsedUid || 'MV-PAT-2026-8841';
+        if (out) {
+          out.innerHTML = `
+            <div class="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300 text-xs space-y-2 break-words">
+              <div>${esc(err instanceof Error ? err.message : 'Failed')}</div>
+              <button type="button" id="hosp-qr-fallback-uid" data-uid="${esc(fallbackUid)}" class="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-red-200 dark:border-red-800 text-slate-800 dark:text-slate-100 font-semibold hover:bg-red-100/60">
+                Verify by Patient ID (${esc(fallbackUid)}) →
+              </button>
+            </div>
+          `;
+          document.getElementById('hosp-qr-fallback-uid')?.addEventListener('click', (ev) => {
+            const uid = (ev.currentTarget as HTMLElement).dataset.uid || fallbackUid;
+            const inp = document.getElementById('hosp-qr-payload-input') as HTMLTextAreaElement | null;
+            if (inp) inp.value = uid;
+            void verifyHospitalQr(uid);
+          });
+        }
+      }
+    };
+
+    document.getElementById('hosp-qr-form')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target as HTMLFormElement);
+      const raw = String(fd.get('rawPayload') || '').trim();
+      if (raw) void verifyHospitalQr(raw);
+    });
+
+    document.getElementById('hosp-qr-file-input')?.addEventListener('change', async (e) => {
+      const inputEl = e.target as HTMLInputElement;
+      const file = inputEl.files?.[0];
+      if (!file) return;
+      try {
+        const decoded = await decodeQrFromImageFile(file, 'hosp-qr-scan-host');
+        const inp = document.getElementById('hosp-qr-payload-input') as HTMLTextAreaElement | null;
+        if (inp) inp.value = decoded;
+        await verifyHospitalQr(decoded);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Could not decode QR from image', 'error');
+      } finally {
+        inputEl.value = '';
       }
     });
   }

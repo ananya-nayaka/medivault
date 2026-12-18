@@ -1,5 +1,6 @@
 import { Html5Qrcode } from 'html5-qrcode';
 import { apiFetch, esc, generatePrescriptionPdf, showToast } from '../utils/api';
+import { decodeQrFromImageFile } from '../utils/qrDecode';
 import { lookupQrTokenInFirestore } from '../utils/firebaseVault';
 import type { NavItem } from '../components/shell';
 
@@ -204,7 +205,7 @@ export function renderDoctorView(
             <div id="doc-qr-reader" class="w-full min-h-[240px] rounded-xl bg-slate-100 dark:bg-slate-800 border border-dashed border-slate-300 dark:border-slate-700 flex items-center justify-center text-xs text-slate-500 overflow-hidden">
               Camera preview appears here when started
             </div>
-            <div id="doc-qr-file-scan-host" class="hidden"></div>
+            <div id="doc-qr-file-scan-host" class="fixed -left-[9999px] top-0 w-72 h-72 opacity-0 pointer-events-none"></div>
             <div class="flex flex-wrap gap-2">
               <button type="button" id="doc-start-cam-btn" class="mv-btn-primary px-4 py-2 rounded-xl text-xs font-semibold">Start Camera Scan</button>
               <button type="button" id="doc-stop-cam-btn" class="px-4 py-2 rounded-xl text-xs font-semibold border border-slate-300 dark:border-slate-700">Stop Camera</button>
@@ -608,7 +609,26 @@ export function bindDoctorEvents(params: {
         if (parsed.patientUid) parsedUid = parsed.patientUid.trim().toUpperCase();
         if (parsed.tokenId) parsedTokenId = parsed.tokenId.trim().toUpperCase();
       } catch {
-        // ignore parse errors
+        if (/^https?:\/\//i.test(rawPayload.trim())) {
+          try {
+            const url = new URL(rawPayload.trim());
+            const uTok = url.searchParams.get('tokenId');
+            const uPat = url.searchParams.get('patientUid');
+            if (uTok) parsedTokenId = uTok.trim().toUpperCase();
+            if (uPat) parsedUid = uPat.trim().toUpperCase();
+          } catch {
+            // ignore URL errors
+          }
+        } else {
+          const qrMatch = rawPayload.match(/\b(QR-[A-Z0-9-]+)\b/i);
+          const patMatch = rawPayload.match(/\b(MV-PAT-[A-Z0-9-]+)\b/i);
+          if (qrMatch) parsedTokenId = qrMatch[1].toUpperCase();
+          if (patMatch) parsedUid = patMatch[1].toUpperCase();
+        }
+      }
+      if (!parsedUid && err instanceof Error) {
+        const msgPatMatch = err.message.match(/\b(MV-PAT-[A-Z0-9-]+)\b/i);
+        if (msgPatMatch) parsedUid = msgPatMatch[1].toUpperCase();
       }
       if (/^QR-/i.test(parsedTokenId)) {
         try {
@@ -687,7 +707,11 @@ export function bindDoctorEvents(params: {
         () => {},
       );
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Camera unavailable; use QR Image upload or paste token.', 'error');
+      const reader = document.getElementById('doc-qr-reader');
+      if (reader) {
+        reader.innerHTML = `<div class="p-4 text-center text-xs text-slate-600 dark:text-slate-300">Camera access unavailable in this browser/iframe. Use <strong>Scan QR Image</strong> below or paste the QR Token / Patient ID.</div>`;
+      }
+      showToast(err instanceof Error ? err.message : 'Camera unavailable; use Scan QR Image or paste token.', 'error');
     }
   });
 
@@ -699,11 +723,7 @@ export function bindDoctorEvents(params: {
     if (!file) return;
     try {
       await stopDoctorScanner();
-      const host = document.getElementById('doc-qr-file-scan-host');
-      if (host) host.innerHTML = '';
-      const scanner = new Html5Qrcode('doc-qr-file-scan-host');
-      const decoded = await scanner.scanFile(file, false);
-      scanner.clear();
+      const decoded = await decodeQrFromImageFile(file, 'doc-qr-file-scan-host');
       const inp = document.getElementById('doc-qr-payload-input') as HTMLTextAreaElement | null;
       if (inp) inp.value = decoded;
       void verifyPayload(decoded);

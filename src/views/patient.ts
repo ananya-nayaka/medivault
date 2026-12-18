@@ -1345,6 +1345,7 @@ export function bindPatientEvents(params: {
       patientUid: data.profile.patient_uid,
       sig: data.activeQr.signature,
       mode: data.activeQr.mode,
+      exp: data.activeQr.expires_at,
     });
     try {
       await navigator.clipboard.writeText(payload);

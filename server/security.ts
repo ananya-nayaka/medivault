@@ -2,15 +2,49 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs';
 
+function deriveFallbackSecret(purpose: string): string {
+  try {
+    const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(cfgPath)) {
+      const raw = fs.readFileSync(cfgPath, 'utf8');
+      const parsed = JSON.parse(raw) as { projectId?: string; appId?: string; apiKey?: string };
+      if (parsed.projectId && parsed.appId) {
+        return crypto
+          .createHash('sha256')
+          .update(`medivault:${purpose}:${parsed.projectId}:${parsed.appId}:${parsed.apiKey || ''}`)
+          .digest('hex');
+      }
+    }
+  } catch {
+    // ignore and fall back to runtime instance secret file
+  }
+  const secretFile = path.resolve(
+    process.env.VERCEL ? path.join('/tmp', 'medivault-instance') : path.resolve(process.cwd(), 'instance'),
+    `.${purpose}.secret`,
+  );
+  try {
+    fs.mkdirSync(path.dirname(secretFile), { recursive: true });
+    if (fs.existsSync(secretFile)) {
+      const existing = fs.readFileSync(secretFile, 'utf8').trim();
+      if (existing.length >= 32) return existing;
+    }
+    const fresh = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(secretFile, fresh, { mode: 0o600 });
+    return fresh;
+  } catch {
+    return crypto.createHash('sha256').update(`medivault-dev-fallback:${purpose}`).digest('hex');
+  }
+}
+
 const SESSION_SECRET =
   process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16
     ? process.env.SESSION_SECRET
-    : crypto.randomBytes(32).toString('hex');
+    : deriveFallbackSecret('session');
 
 let qrSigningSecret =
   process.env.QR_SIGNING_SECRET && process.env.QR_SIGNING_SECRET.length >= 16
     ? process.env.QR_SIGNING_SECRET
-    : crypto.createHmac('sha256', SESSION_SECRET).update('medivault-qr-v1').digest('hex');
+    : deriveFallbackSecret('qr-signing');
 
 export function setQrSigningSecret(secret: string): void {
   if (secret && secret.length >= 16 && !(process.env.QR_SIGNING_SECRET && process.env.QR_SIGNING_SECRET.length >= 16)) {
@@ -50,6 +84,9 @@ export interface SessionPayload {
   userId: number;
   role: string;
   email: string;
+  fullName?: string;
+  patientUid?: string;
+  bloodGroup?: string;
   exp: number;
 }
 

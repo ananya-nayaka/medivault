@@ -62,7 +62,18 @@ export async function signOutFirebase(): Promise<void> {
   }
 }
 
-export async function syncUserProfileToFirestore(params: {
+let vaultWriteQueue: Promise<void> = Promise.resolve();
+
+function enqueueVaultWrite<T>(task: () => Promise<T>): Promise<T> {
+  const run = vaultWriteQueue.then(task, task);
+  vaultWriteQueue = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+export function syncUserProfileToFirestore(params: {
   role: string;
   displayName: string;
   email: string;
@@ -75,94 +86,96 @@ export async function syncUserProfileToFirestore(params: {
   emergencyContactPhone?: string;
   photoUrl?: string;
 }): Promise<void> {
-  const fbUser = auth.currentUser;
-  if (!fbUser || !fbUser.emailVerified) return;
+  return enqueueVaultWrite(async () => {
+    const fbUser = auth.currentUser;
+    if (!fbUser || !fbUser.emailVerified) return;
 
-  const uid = sanitizeId(fbUser.uid);
-  const userPath = `users/${uid}`;
-  const safeRole =
-    params.role === 'super_admin' && fbUser.email?.toLowerCase() === 'ananya.nayaka1212@gmail.com'
-      ? 'super_admin'
-      : VALID_PUBLIC_ROLES.has(params.role)
-      ? params.role
-      : 'patient';
-  const safeName = clamp(params.displayName || fbUser.displayName || 'MediVault User', 120, 'MediVault User');
-  const safePhoto = clamp(params.photoUrl || fbUser.photoURL, 500);
+    const uid = sanitizeId(fbUser.uid);
+    const userPath = `users/${uid}`;
+    const safeRole =
+      params.role === 'super_admin' && fbUser.email?.toLowerCase() === 'ananya.nayaka1212@gmail.com'
+        ? 'super_admin'
+        : VALID_PUBLIC_ROLES.has(params.role)
+        ? params.role
+        : 'patient';
+    const safeName = clamp(params.displayName || fbUser.displayName || 'MediVault User', 120, 'MediVault User');
+    const safePhoto = clamp(params.photoUrl || fbUser.photoURL, 500);
 
-  let userSnapExists = false;
-  try {
-    const snap = await getDoc(doc(db, 'users', uid));
-    userSnapExists = snap.exists();
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, userPath);
-  }
-
-  try {
-    if (!userSnapExists) {
-      const publicDoc: Record<string, unknown> = {
-        uid,
-        displayName: safeName,
-        role: safeRole,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      };
-      if (safePhoto) publicDoc.photoUrl = safePhoto;
-      await setDoc(doc(db, 'users', uid), publicDoc);
-    } else {
-      const patch: Record<string, unknown> = {
-        displayName: safeName,
-        updatedAt: serverTimestamp(),
-      };
-      if (safePhoto) patch.photoUrl = safePhoto;
-      await updateDoc(doc(db, 'users', uid), patch);
+    let userSnapExists = false;
+    try {
+      const snap = await getDoc(doc(db, 'users', uid));
+      userSnapExists = snap.exists();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, userPath);
     }
-  } catch (err) {
-    handleFirestoreError(err, userSnapExists ? OperationType.UPDATE : OperationType.CREATE, userPath);
-  }
 
-  const safePatientUid = sanitizeId(params.patientUid || `MV-FB-${uid.slice(0, 10).toUpperCase()}`);
-  const privatePath = `users/${uid}/private/info`;
-
-  let privateExists = false;
-  try {
-    const pSnap = await getDoc(doc(db, 'users', uid, 'private', 'info'));
-    privateExists = pSnap.exists();
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, privatePath);
-  }
-
-  try {
-    if (!privateExists) {
-      await setDoc(doc(db, 'users', uid, 'private', 'info'), {
-        ownerUid: uid,
-        patientUid: safePatientUid,
-        email: clamp(params.email || fbUser.email, 160, 'user@medivault.org'),
-        phone: clamp(params.phone, 40),
-        bloodGroup: normalizeBloodGroup(params.bloodGroup),
-        allergies: clamp(params.allergies, 500),
-        chronicConditions: clamp(params.chronicConditions, 500),
-        emergencyContactName: clamp(params.emergencyContactName, 120),
-        emergencyContactPhone: clamp(params.emergencyContactPhone, 40),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await updateDoc(doc(db, 'users', uid, 'private', 'info'), {
-        phone: clamp(params.phone, 40),
-        bloodGroup: normalizeBloodGroup(params.bloodGroup),
-        allergies: clamp(params.allergies, 500),
-        chronicConditions: clamp(params.chronicConditions, 500),
-        emergencyContactName: clamp(params.emergencyContactName, 120),
-        emergencyContactPhone: clamp(params.emergencyContactPhone, 40),
-        updatedAt: serverTimestamp(),
-      });
+    try {
+      if (!userSnapExists) {
+        const publicDoc: Record<string, unknown> = {
+          uid,
+          displayName: safeName,
+          role: safeRole,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        };
+        if (safePhoto) publicDoc.photoUrl = safePhoto;
+        await setDoc(doc(db, 'users', uid), publicDoc);
+      } else {
+        const patch: Record<string, unknown> = {
+          displayName: safeName,
+          updatedAt: serverTimestamp(),
+        };
+        if (safePhoto) patch.photoUrl = safePhoto;
+        await updateDoc(doc(db, 'users', uid), patch);
+      }
+    } catch (err) {
+      handleFirestoreError(err, userSnapExists ? OperationType.UPDATE : OperationType.CREATE, userPath);
     }
-  } catch (err) {
-    handleFirestoreError(err, privateExists ? OperationType.UPDATE : OperationType.CREATE, privatePath);
-  }
+
+    const safePatientUid = sanitizeId(params.patientUid || `MV-FB-${uid.slice(0, 10).toUpperCase()}`);
+    const privatePath = `users/${uid}/private/info`;
+
+    let privateExists = false;
+    try {
+      const pSnap = await getDoc(doc(db, 'users', uid, 'private', 'info'));
+      privateExists = pSnap.exists();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, privatePath);
+    }
+
+    try {
+      if (!privateExists) {
+        await setDoc(doc(db, 'users', uid, 'private', 'info'), {
+          ownerUid: uid,
+          patientUid: safePatientUid,
+          email: clamp(params.email || fbUser.email, 160, 'user@medivault.org'),
+          phone: clamp(params.phone, 40),
+          bloodGroup: normalizeBloodGroup(params.bloodGroup),
+          allergies: clamp(params.allergies, 500),
+          chronicConditions: clamp(params.chronicConditions, 500),
+          emergencyContactName: clamp(params.emergencyContactName, 120),
+          emergencyContactPhone: clamp(params.emergencyContactPhone, 40),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        await updateDoc(doc(db, 'users', uid, 'private', 'info'), {
+          phone: clamp(params.phone, 40),
+          bloodGroup: normalizeBloodGroup(params.bloodGroup),
+          allergies: clamp(params.allergies, 500),
+          chronicConditions: clamp(params.chronicConditions, 500),
+          emergencyContactName: clamp(params.emergencyContactName, 120),
+          emergencyContactPhone: clamp(params.emergencyContactPhone, 40),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } catch (err) {
+      handleFirestoreError(err, privateExists ? OperationType.UPDATE : OperationType.CREATE, privatePath);
+    }
+  });
 }
 
-export async function syncQrTokenToFirestore(params: {
+export function syncQrTokenToFirestore(params: {
   tokenId: string;
   patientUid: string;
   patientName: string;
@@ -172,95 +185,99 @@ export async function syncQrTokenToFirestore(params: {
   mode: 'standard' | 'emergency';
   expiresAt: string;
 }): Promise<void> {
-  const fbUser = auth.currentUser;
-  if (!fbUser || !fbUser.emailVerified) return;
+  return enqueueVaultWrite(async () => {
+    const fbUser = auth.currentUser;
+    if (!fbUser || !fbUser.emailVerified) return;
 
-  const uid = sanitizeId(fbUser.uid);
-  const safeTokenId = sanitizeId(params.tokenId);
-  if (safeTokenId.length < 4) return;
+    const uid = sanitizeId(fbUser.uid);
+    const safeTokenId = sanitizeId(params.tokenId);
+    if (safeTokenId.length < 4) return;
 
-  // Ensure parent user doc exists before writing qrTokens (required by Firestore rule exists(/users/$(uid)))
-  try {
-    const userDoc = await getDoc(doc(db, 'users', uid));
-    if (!userDoc.exists()) {
-      await syncUserProfileToFirestore({
-        role: 'patient',
-        displayName: params.patientName || fbUser.displayName || 'Patient',
-        email: fbUser.email || 'patient@medivault.org',
-        patientUid: params.patientUid,
-        bloodGroup: params.bloodGroup,
-      });
-    }
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, `users/${uid}`);
-  }
-
-  // Revoke prior active cloud tokens owned by this user
-  const listPath = 'qrTokens';
-  try {
-    const q = query(collection(db, 'qrTokens'), where('ownerUid', '==', uid), limit(25));
-    const snap = await getDocs(q);
-    for (const d of snap.docs) {
-      const data = d.data();
-      if (d.id !== safeTokenId && data.status === 'active') {
-        await updateDoc(doc(db, 'qrTokens', d.id), {
-          status: 'revoked',
+    // Ensure parent user doc exists before writing qrTokens (required by Firestore rule exists(/users/$(uid)))
+    try {
+      const userDoc = await getDoc(doc(db, 'users', uid));
+      if (!userDoc.exists()) {
+        await setDoc(doc(db, 'users', uid), {
+          uid,
+          displayName: clamp(params.patientName || fbUser.displayName || 'Patient', 120, 'Patient'),
+          role: 'patient',
+          createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
       }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, `users/${uid}`);
     }
-  } catch (err) {
-    handleFirestoreError(err, OperationType.LIST, listPath);
-  }
 
-  const tokenPath = `qrTokens/${safeTokenId}`;
-  let exists = false;
-  try {
-    const existingSnap = await getDoc(doc(db, 'qrTokens', safeTokenId));
-    exists = existingSnap.exists();
-  } catch (err) {
-    handleFirestoreError(err, OperationType.GET, tokenPath);
-  }
-  if (exists) return;
+    // Revoke prior active cloud tokens owned by this user
+    const listPath = 'qrTokens';
+    try {
+      const q = query(collection(db, 'qrTokens'), where('ownerUid', '==', uid), limit(25));
+      const snap = await getDocs(q);
+      for (const d of snap.docs) {
+        const data = d.data();
+        if (d.id !== safeTokenId && data.status === 'active') {
+          await updateDoc(doc(db, 'qrTokens', d.id), {
+            status: 'revoked',
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, listPath);
+    }
 
-  try {
-    await setDoc(doc(db, 'qrTokens', safeTokenId), {
-      tokenId: safeTokenId,
-      ownerUid: uid,
-      patientUid: sanitizeId(params.patientUid, 'MV-PAT-CLOUD'),
-      patientName: clamp(params.patientName, 120, 'MediVault Patient'),
-      bloodGroup: normalizeBloodGroup(params.bloodGroup),
-      allergies: clamp(params.allergies, 400),
-      emergencyContact: clamp(params.emergencyContact, 160),
-      mode: params.mode === 'emergency' ? 'emergency' : 'standard',
-      status: 'active',
-      expiresAt: clamp(params.expiresAt, 40, new Date(Date.now() + 30 * 86400_000).toISOString()),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, tokenPath);
-  }
+    const tokenPath = `qrTokens/${safeTokenId}`;
+    let exists = false;
+    try {
+      const existingSnap = await getDoc(doc(db, 'qrTokens', safeTokenId));
+      exists = existingSnap.exists();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, tokenPath);
+    }
+    if (exists) return;
+
+    try {
+      await setDoc(doc(db, 'qrTokens', safeTokenId), {
+        tokenId: safeTokenId,
+        ownerUid: uid,
+        patientUid: sanitizeId(params.patientUid, 'MV-PAT-CLOUD'),
+        patientName: clamp(params.patientName, 120, 'MediVault Patient'),
+        bloodGroup: normalizeBloodGroup(params.bloodGroup),
+        allergies: clamp(params.allergies, 400),
+        emergencyContact: clamp(params.emergencyContact, 160),
+        mode: params.mode === 'emergency' ? 'emergency' : 'standard',
+        status: 'active',
+        expiresAt: clamp(params.expiresAt, 40, new Date(Date.now() + 30 * 86400_000).toISOString()),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, tokenPath);
+    }
+  });
 }
 
 export async function revokeQrTokensInFirestore(): Promise<void> {
-  const fbUser = auth.currentUser;
-  if (!fbUser || !fbUser.emailVerified) return;
-  const uid = sanitizeId(fbUser.uid);
-  try {
-    const q = query(collection(db, 'qrTokens'), where('ownerUid', '==', uid), limit(25));
-    const snap = await getDocs(q);
-    for (const d of snap.docs) {
-      if (d.data().status === 'active') {
-        await updateDoc(doc(db, 'qrTokens', d.id), {
-          status: 'revoked',
-          updatedAt: serverTimestamp(),
-        });
+  return enqueueVaultWrite(async () => {
+    const fbUser = auth.currentUser;
+    if (!fbUser || !fbUser.emailVerified) return;
+    const uid = sanitizeId(fbUser.uid);
+    try {
+      const q = query(collection(db, 'qrTokens'), where('ownerUid', '==', uid), limit(25));
+      const snap = await getDocs(q);
+      for (const d of snap.docs) {
+        if (d.data().status === 'active') {
+          await updateDoc(doc(db, 'qrTokens', d.id), {
+            status: 'revoked',
+            updatedAt: serverTimestamp(),
+          });
+        }
       }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, 'qrTokens');
     }
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, 'qrTokens');
-  }
+  });
 }
 
 export interface CloudQrTokenResult {
@@ -295,10 +312,14 @@ export async function lookupQrTokenInFirestore(tokenId: string): Promise<CloudQr
       expiresAt: String(d.expiresAt || ''),
     };
   } catch (err) {
-    // Only throw structured FirestoreErrorInfo for non-permission errors or unexpected failures;
-    // unauthenticated non-emergency lookups legitimately receive permission-denied from rules.
+    const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as { code?: unknown }).code) : '';
     const msg = err instanceof Error ? err.message : String(err);
-    if (msg.includes('Missing or insufficient permissions') || msg.includes('permission-denied')) {
+    if (
+      code === 'permission-denied' ||
+      code === 'unavailable' ||
+      msg.includes('Missing or insufficient permissions') ||
+      msg.includes('permission-denied')
+    ) {
       return null;
     }
     handleFirestoreError(err, OperationType.GET, path);

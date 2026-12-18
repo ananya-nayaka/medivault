@@ -1,5 +1,5 @@
-import { Html5Qrcode } from 'html5-qrcode';
 import { apiFetch, esc, setAuthToken, showToast } from '../utils/api';
+import { decodeQrFromImageFile } from '../utils/qrDecode';
 import {
   lookupQrTokenInFirestore,
   signInWithGoogleFirebase,
@@ -398,14 +398,18 @@ export function bindLandingEvents(params: {
         },
       );
       setAuthToken(data.token);
-      void syncUserProfileToFirestore({
-        role: data.user.role,
-        displayName: data.user.full_name,
-        email: data.user.email,
-        patientUid: data.patientUid,
-        bloodGroup: data.bloodGroup || extras?.bloodGroup,
-        photoUrl: fbUser.photoURL || data.user.avatar_url,
-      }).catch((err) => console.warn('Firestore profile sync deferred:', err));
+      try {
+        await syncUserProfileToFirestore({
+          role: data.user.role,
+          displayName: data.user.full_name,
+          email: data.user.email,
+          patientUid: data.patientUid,
+          bloodGroup: data.bloodGroup || extras?.bloodGroup,
+          photoUrl: fbUser.photoURL || data.user.avatar_url,
+        });
+      } catch (err) {
+        console.warn('Firestore profile sync deferred:', err);
+      }
       showToast(`Signed in via Google (${data.user.role})`, 'success', 'Firebase Authenticated');
       params.onAuthenticated(data);
     } catch (err) {
@@ -826,7 +830,7 @@ export function bindLandingEvents(params: {
       <p class="text-xs text-slate-600 dark:text-slate-400 mb-3">
         Unauthenticated scans return ONLY patient-approved emergency fields (Blood Group, Allergies, Emergency Contact). Upload a QR PNG/JPG or enter a Token ID (<code class="font-mono">QR-...</code>) / Patient ID (<code class="font-mono">MV-PAT-...</code>).
       </p>
-      <div id="lp-em-qr-scan-host" class="hidden"></div>
+      <div id="lp-em-qr-scan-host" class="fixed -left-[9999px] top-0 w-72 h-72 opacity-0 pointer-events-none"></div>
       <form id="lp-em-verify-form" class="space-y-3">
         <textarea id="lp-em-raw-input" name="rawPayload" rows="3" required placeholder='Paste QR JSON, Token ID (e.g. QR-...), or Patient ID (e.g. MV-PAT-2026-8841)' class="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono"></textarea>
         <div class="flex flex-wrap gap-2">
@@ -876,7 +880,17 @@ export function bindLandingEvents(params: {
           const parsed = JSON.parse(rawPayload.trim()) as { tokenId?: string };
           if (parsed.tokenId) tokenId = parsed.tokenId.trim();
         } catch {
-          // ignore
+          if (/^https?:\/\//i.test(rawPayload.trim())) {
+            try {
+              const url = new URL(rawPayload.trim());
+              tokenId = (url.searchParams.get('tokenId') || tokenId).trim();
+            } catch {
+              // ignore
+            }
+          } else {
+            const match = rawPayload.match(/\b(QR-[A-Z0-9-]+)\b/i);
+            if (match) tokenId = match[1];
+          }
         }
         if (/^QR-/i.test(tokenId)) {
           try {
@@ -910,11 +924,7 @@ export function bindLandingEvents(params: {
       const file = inputEl.files?.[0];
       if (!file) return;
       try {
-        const host = document.getElementById('lp-em-qr-scan-host');
-        if (host) host.innerHTML = '';
-        const scanner = new Html5Qrcode('lp-em-qr-scan-host');
-        const decoded = await scanner.scanFile(file, false);
-        scanner.clear();
+        const decoded = await decodeQrFromImageFile(file, 'lp-em-qr-scan-host');
         const txt = document.getElementById('lp-em-raw-input') as HTMLTextAreaElement | null;
         if (txt) txt.value = decoded;
         await runEmergencyVerify(decoded);
