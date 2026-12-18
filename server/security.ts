@@ -143,6 +143,59 @@ export function verifyQrSignature(
   return crypto.timingSafeEqual(a, b);
 }
 
+export interface SealedQrCardSummary {
+  u: string; // patientUid
+  n: string; // full_name
+  b: string; // blood_group
+  d?: string; // dob
+  g?: string; // gender
+  a?: string; // allergies
+  c?: string; // chronic_conditions
+  en?: string; // emergency_contact_name
+  ep?: string; // emergency_contact_phone
+}
+
+function getQrSealKey(): Buffer {
+  return crypto.createHash('sha256').update(`medivault:qr-seal:${qrSigningSecret}`).digest();
+}
+
+export function sealQrCardSummary(summary: SealedQrCardSummary): string {
+  const compact: SealedQrCardSummary = {
+    u: summary.u.slice(0, 48),
+    n: (summary.n || 'MediVault Patient').slice(0, 80),
+    b: (summary.b || 'O+').slice(0, 8),
+    ...(summary.d ? { d: summary.d.slice(0, 20) } : {}),
+    ...(summary.g ? { g: summary.g.slice(0, 20) } : {}),
+    ...(summary.a ? { a: summary.a.slice(0, 100) } : {}),
+    ...(summary.c ? { c: summary.c.slice(0, 100) } : {}),
+    ...(summary.en ? { en: summary.en.slice(0, 60) } : {}),
+    ...(summary.ep ? { ep: summary.ep.slice(0, 32) } : {}),
+  };
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', getQrSealKey(), iv);
+  const enc = Buffer.concat([cipher.update(JSON.stringify(compact), 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString('base64url')}.${tag.toString('base64url')}.${enc.toString('base64url')}`;
+}
+
+export function unsealQrCardSummary(token: string): SealedQrCardSummary | null {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    const iv = Buffer.from(parts[0], 'base64url');
+    const tag = Buffer.from(parts[1], 'base64url');
+    const enc = Buffer.from(parts[2], 'base64url');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', getQrSealKey(), iv);
+    decipher.setAuthTag(tag);
+    const plain = Buffer.concat([decipher.update(enc), decipher.final()]).toString('utf8');
+    const parsed = JSON.parse(plain) as SealedQrCardSummary;
+    if (!parsed || typeof parsed.u !== 'string' || typeof parsed.n !== 'string') return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 export function resolveSafeUploadPath(fileName: string): string | null {
   const safeBase = path.basename(fileName);
   const resolved = path.resolve(UPLOADS_DIR, safeBase);

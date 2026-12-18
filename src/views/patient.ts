@@ -69,7 +69,7 @@ export const PATIENT_NAV: NavItem[] = [
 export interface PatientOverviewData {
   profile: Record<string, string>;
   emergencyProfile: Record<string, unknown>;
-  activeQr: { token_id: string; signature: string; mode: string; expires_at: string; qrDataUrl: string } | null;
+  activeQr: { token_id: string; signature: string; mode: string; expires_at: string; qrDataUrl: string; qrPayload?: string } | null;
   records: Array<Record<string, unknown>>;
   analyses: Array<Record<string, unknown>>;
   timeline: Array<Record<string, string>>;
@@ -1359,13 +1359,15 @@ export function bindPatientEvents(params: {
 
   document.getElementById('pt-copy-qr-json')?.addEventListener('click', async () => {
     if (!data.activeQr) return showToast('No active QR payload available', 'error');
-    const payload = JSON.stringify({
-      tokenId: data.activeQr.token_id,
-      patientUid: data.profile.patient_uid,
-      sig: data.activeQr.signature,
-      mode: data.activeQr.mode,
-      exp: data.activeQr.expires_at,
-    });
+    const payload =
+      data.activeQr.qrPayload ||
+      JSON.stringify({
+        tokenId: data.activeQr.token_id,
+        patientUid: data.profile.patient_uid,
+        sig: data.activeQr.signature,
+        mode: data.activeQr.mode,
+        exp: data.activeQr.expires_at,
+      });
     try {
       await navigator.clipboard.writeText(payload);
       showToast('Copied signed QR JSON payload', 'success');
