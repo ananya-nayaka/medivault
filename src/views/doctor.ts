@@ -166,9 +166,12 @@ export function renderDoctorView(
           <div class="mv-card p-6">
             <h3 class="text-base font-bold mb-4">Upcoming Appointments</h3>
             <div class="divide-y divide-slate-100 dark:divide-slate-800">
-              ${data.appointments
-                .map(
-                  (a) => `
+              ${
+                data.appointments.length === 0
+                  ? `<div class="py-8 text-center text-sm text-slate-500">No upcoming appointments scheduled yet.</div>`
+                  : data.appointments
+                      .map(
+                        (a) => `
                   <div class="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
                     <div>
                       <div class="text-sm font-bold">${esc(a.patient_name)} <span class="font-mono text-xs font-normal text-slate-500">(${esc(a.patient_uid)})</span></div>
@@ -180,8 +183,9 @@ export function renderDoctorView(
                     </div>
                   </div>
                 `,
-                )
-                .join('')}
+                      )
+                      .join('')
+              }
             </div>
           </div>
         </div>
@@ -241,16 +245,19 @@ export function renderDoctorView(
               <button type="submit" class="mv-btn-primary px-4 py-2 rounded-xl text-xs font-semibold">Search</button>
             </form>
             <div id="doc-patient-search-results" class="space-y-2.5 text-sm">
-              <div class="text-xs text-slate-500">Enter a patient name or ID (e.g. MV-PAT-2026-3109) to check consent status or request access.</div>
+              <div class="text-xs text-slate-500">Enter a patient name or ID (e.g. MV-PAT-...) to check consent status or request access.</div>
             </div>
           </div>
 
           <div class="lg:col-span-7 mv-card p-6">
             <h3 class="text-base font-bold mb-4">My Consent Requests (${data.consents.length})</h3>
             <div class="divide-y divide-slate-100 dark:divide-slate-800">
-              ${data.consents
-                .map(
-                  (c) => `
+              ${
+                data.consents.length === 0
+                  ? `<div class="py-8 text-center text-sm text-slate-500">No consent requests sent yet. Search a patient or scan a QR card to request access.</div>`
+                  : data.consents
+                      .map(
+                        (c) => `
                   <div class="py-3.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3">
                     <div>
                       <div class="font-bold text-sm">${esc(c.patient_name)} <span class="font-mono text-xs text-slate-500">(${esc(c.patient_uid)})</span></div>
@@ -263,8 +270,9 @@ export function renderDoctorView(
                     }
                   </div>
                 `,
-                )
-                .join('')}
+                      )
+                      .join('')
+              }
             </div>
           </div>
         </div>
@@ -303,17 +311,21 @@ export function renderDoctorView(
           <div class="mv-card p-6">
             <h3 class="text-base font-bold mb-4">Medical Reports & Diagnostics (${selectedChart.records.length})</h3>
             <div class="divide-y divide-slate-100 dark:divide-slate-800">
-              ${selectedChart.records
-                .map(
-                  (r) => `
+              ${
+                selectedChart.records.length === 0
+                  ? `<div class="py-6 text-center text-xs text-slate-500">No medical reports uploaded for this patient yet.</div>`
+                  : selectedChart.records
+                      .map(
+                        (r) => `
                   <div class="py-3 first:pt-0 last:pb-0">
                     <div class="text-xs font-mono text-blue-600 dark:text-blue-400">${esc(r.category)} · ${esc(r.record_date)}</div>
                     <div class="text-sm font-bold mt-0.5">${esc(r.title)}</div>
                     <div class="text-xs text-slate-500 mt-0.5">${esc(r.notes)}</div>
                   </div>
                 `,
-                )
-                .join('')}
+                      )
+                      .join('')
+              }
             </div>
           </div>
 
@@ -324,7 +336,11 @@ export function renderDoctorView(
               <div>
                 <label class="block text-xs font-medium mb-1">Laboratory Facility</label>
                 <select name="labId" required class="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm">
-                  ${data.labs.map((l) => `<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('')}
+                  ${
+                    data.labs.length === 0
+                      ? `<option value="">No registered laboratories yet</option>`
+                      : data.labs.map((l) => `<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('')
+                  }
                 </select>
               </div>
               <div class="grid grid-cols-2 gap-3">
@@ -351,9 +367,12 @@ export function renderDoctorView(
         <div class="mv-card p-6">
           <h3 class="text-base font-bold mb-4">Chronological Medical Timeline</h3>
           <div class="divide-y divide-slate-100 dark:divide-slate-800">
-            ${selectedChart.timeline
-              .map(
-                (t) => `
+            ${
+              selectedChart.timeline.length === 0
+                ? `<div class="py-6 text-center text-xs text-slate-500">No timeline events recorded yet.</div>`
+                : selectedChart.timeline
+                    .map(
+                      (t) => `
                 <div class="py-3 first:pt-0 last:pb-0 flex justify-between gap-4">
                   <div>
                     <div class="text-xs font-semibold text-blue-600 dark:text-blue-400">${esc(t.event_type)}</div>
@@ -363,8 +382,9 @@ export function renderDoctorView(
                   <div class="text-xs font-mono tabular-nums text-slate-500 shrink-0">${esc(t.event_date)}</div>
                 </div>
               `,
-              )
-              .join('')}
+                    )
+                    .join('')
+            }
           </div>
         </div>
       </div>
@@ -385,17 +405,25 @@ export function renderDoctorView(
               <div>
                 <label class="block text-xs font-medium mb-1">Authorized Patient</label>
                 <select name="patientId" required class="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm">
-                  ${approvedConsents
-                    .map(
-                      (c) => `<option value="${esc(c.patient_id)}" ${selectedChart?.patient.id == c.patient_id ? 'selected' : ''}>${esc(c.patient_name)} (${esc(c.patient_uid)})</option>`,
-                    )
-                    .join('')}
+                  ${
+                    approvedConsents.length === 0
+                      ? `<option value="">No approved patient consents yet</option>`
+                      : approvedConsents
+                          .map(
+                            (c) => `<option value="${esc(c.patient_id)}" ${selectedChart?.patient.id == c.patient_id ? 'selected' : ''}>${esc(c.patient_name)} (${esc(c.patient_uid)})</option>`,
+                          )
+                          .join('')
+                  }
                 </select>
               </div>
               <div>
                 <label class="block text-xs font-medium mb-1">Route to Pharmacy</label>
                 <select name="pharmacyId" class="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm">
-                  ${data.pharmacies.map((ph) => `<option value="${esc(ph.id)}">${esc(ph.name)}</option>`).join('')}
+                  ${
+                    data.pharmacies.length === 0
+                      ? `<option value="">No registered pharmacies yet</option>`
+                      : data.pharmacies.map((ph) => `<option value="${esc(ph.id)}">${esc(ph.name)}</option>`).join('')
+                  }
                 </select>
               </div>
             </div>
@@ -669,24 +697,30 @@ export function bindDoctorEvents(params: {
           // continue to fallback card
         }
       }
-      const fallbackUid = parsedUid || 'MV-PAT-2026-8841';
+      const fallbackUid = parsedUid;
       if (out) {
         out.innerHTML = `
           <div class="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300 text-xs space-y-2 break-words">
             <div>${esc(err instanceof Error ? err.message : 'Verification failed')}</div>
-            <div class="flex flex-wrap gap-2 pt-1">
-              <button type="button" id="doc-qr-fallback-uid" data-uid="${esc(fallbackUid)}" class="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-red-200 dark:border-red-800 text-slate-800 dark:text-slate-100 font-semibold hover:bg-red-100/60">
-                Verify by Patient ID (${esc(fallbackUid)}) →
-              </button>
-            </div>
+            ${
+              fallbackUid
+                ? `<div class="flex flex-wrap gap-2 pt-1">
+                     <button type="button" id="doc-qr-fallback-uid" data-uid="${esc(fallbackUid)}" class="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-red-200 dark:border-red-800 text-slate-800 dark:text-slate-100 font-semibold hover:bg-red-100/60">
+                       Verify by Patient ID (${esc(fallbackUid)}) →
+                     </button>
+                   </div>`
+                : ''
+            }
           </div>
         `;
-        document.getElementById('doc-qr-fallback-uid')?.addEventListener('click', (ev) => {
-          const uid = (ev.currentTarget as HTMLElement).dataset.uid || fallbackUid;
-          const inp = document.getElementById('doc-qr-payload-input') as HTMLTextAreaElement | null;
-          if (inp) inp.value = uid;
-          void verifyPayload(uid);
-        });
+        if (fallbackUid) {
+          document.getElementById('doc-qr-fallback-uid')?.addEventListener('click', (ev) => {
+            const uid = (ev.currentTarget as HTMLElement).dataset.uid || fallbackUid;
+            const inp = document.getElementById('doc-qr-payload-input') as HTMLTextAreaElement | null;
+            if (inp) inp.value = uid;
+            void verifyPayload(uid);
+          });
+        }
       }
     }
   };

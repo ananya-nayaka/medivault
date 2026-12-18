@@ -34,7 +34,7 @@ const PORTALS: PortalMeta[] = [
     role: 'patient',
     tabLabel: 'Patient',
     title: 'Patient Health Vault',
-    identity: 'Demo Account · Ananya Sharma (MV-PAT-2026-8841)',
+    identity: 'Personal Health Record · Smart Health QR Card',
     summary: 'Carry a cryptographically signed Smart Health QR Card, manage consent approvals, track medications, and review AI-extracted lab insights.',
     highlights: [
       'Downloadable Smart Health QR Card (PDF & PNG) with instant rotate or revoke',
@@ -47,7 +47,7 @@ const PORTALS: PortalMeta[] = [
     role: 'doctor',
     tabLabel: 'Doctor',
     title: 'Doctor Clinical Workspace',
-    identity: 'Demo Account · Dr. Eleanor Vance, MD (Internal Medicine)',
+    identity: 'Licensed Physicians · Consent-Gated Clinical Charts',
     summary: 'Scan patient QR cards via camera or image, request consent, review AI-synthesized clinical charts, and issue digital PDF prescriptions.',
     highlights: [
       'Live HTML5 QR camera & image scanner with server-side signature verification',
@@ -60,7 +60,7 @@ const PORTALS: PortalMeta[] = [
     role: 'hospital',
     tabLabel: 'Hospital',
     title: 'Hospital Operations Portal',
-    identity: 'Demo Account · St. Jude Meridian Medical Center',
+    identity: 'Healthcare Facilities · Front-Desk Check-In & Roster',
     summary: 'Coordinate physician rosters, confirm patient appointments, verify front-desk check-in QR codes, and monitor facility analytics.',
     highlights: [
       'Manage physician availability statuses and consultation hours in real time',
@@ -73,7 +73,7 @@ const PORTALS: PortalMeta[] = [
     role: 'laboratory',
     tabLabel: 'Laboratory',
     title: 'Laboratory Diagnostics Portal',
-    identity: 'Demo Account · Apex Diagnostics & Genomics',
+    identity: 'Diagnostic Centers · Specimen Tracking & Reports',
     summary: 'Track incoming diagnostic orders through every specimen stage and publish verified reports directly to patient timelines.',
     highlights: [
       'Five-stage diagnostic workflow: Pending, Accepted, Sample collected, Processing, Completed',
@@ -86,7 +86,7 @@ const PORTALS: PortalMeta[] = [
     role: 'pharmacy',
     tabLabel: 'Pharmacy',
     title: 'Pharmacy Dispensing Portal',
-    identity: 'Demo Account · CarePlus Clinical Pharmacy',
+    identity: 'Dispensaries · Digital Prescription Verification',
     summary: 'Verify authorized digital prescriptions, manage medication stock availability, and log dispensing records accurately.',
     highlights: [
       'Digital prescription inbox linked directly to prescribing physicians',
@@ -104,7 +104,7 @@ const PORTALS: PortalMeta[] = [
     highlights: [
       'Real-time entity analytics across Patients, Doctors, Hospitals, Labs, and Pharmacies',
       'Searchable user governance table with instant account activation or suspension',
-      'System-wide security audit log viewer and one-click SQLite database snapshots',
+      'System-wide security audit log viewer and one-click database snapshots',
     ],
     accentText: 'text-teal-600 dark:text-teal-400',
     isRestricted: true,
@@ -178,11 +178,11 @@ export function renderLandingPage(params: {
             </p>
 
             <div class="mt-8 flex flex-wrap items-center gap-3.5">
-              <button type="button" id="lp-hero-patient-demo" class="mv-btn-primary px-6 py-3 rounded-xl text-sm font-semibold whitespace-nowrap shrink-0">
-                Launch Patient Demo
+              <button type="button" id="lp-hero-signup" class="mv-btn-primary px-6 py-3 rounded-xl text-sm font-semibold whitespace-nowrap shrink-0">
+                Create Health Vault Account
               </button>
-              <button type="button" id="lp-open-register" class="px-5 py-3 rounded-xl text-sm font-semibold border border-blue-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-blue-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 shadow-xs">
-                Create Account
+              <button type="button" id="lp-hero-login" class="px-5 py-3 rounded-xl text-sm font-semibold border border-blue-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-blue-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 shadow-xs">
+                Login to Portal
               </button>
             </div>
 
@@ -240,13 +240,13 @@ export function renderLandingPage(params: {
               ${
                 activePortal.isRestricted
                   ? `<button type="button" id="lp-spotlight-admin-btn" class="mv-btn-emerald px-5 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap">
-                       ${params.superAdminConfigured ? 'Owner Super Admin Sign In' : 'Claim Owner Super Admin'}
+                       ${params.superAdminConfigured ? 'Owner Super Admin Login' : 'Claim Owner Super Admin'}
                      </button>`
-                  : `<button type="button" data-demo-role="${esc(activePortal.role)}" class="mv-btn-primary px-5 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap">
-                       Enter ${esc(activePortal.tabLabel)} Demo
+                  : `<button type="button" data-login-role="${esc(activePortal.role)}" class="mv-btn-primary px-5 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap">
+                       Login to ${esc(activePortal.tabLabel)} Portal
                      </button>
-                     <button type="button" data-login-role="${esc(activePortal.role)}" class="px-4 py-2.5 rounded-xl text-xs font-semibold border border-blue-200 dark:border-slate-700 hover:bg-blue-50 dark:hover:bg-slate-800 whitespace-nowrap">
-                       Sign In with Email
+                     <button type="button" data-signup-role="${esc(activePortal.role)}" class="px-4 py-2.5 rounded-xl text-xs font-semibold border border-blue-200 dark:border-slate-700 hover:bg-blue-50 dark:hover:bg-slate-800 whitespace-nowrap">
+                       Sign Up as ${esc(activePortal.tabLabel)}
                      </button>`
               }
             </div>
@@ -328,7 +328,7 @@ export function bindLandingEvents(params: {
   darkMode: boolean;
   superAdminConfigured: boolean;
   onToggleTheme: () => void;
-  onAuthenticated: (session: AuthSession) => void;
+  onAuthenticated: (session: AuthSession) => Promise<void> | void;
   onRerenderLanding: () => void;
 }): void {
   document.getElementById('lp-theme-btn')?.addEventListener('click', params.onToggleTheme);
@@ -369,20 +369,6 @@ export function bindLandingEvents(params: {
     }
   };
 
-  const handleDemoRole = async (role: string) => {
-    try {
-      const data = await apiFetch<AuthSession>('/api/auth/demo-login', {
-        method: 'POST',
-        body: JSON.stringify({ role }),
-      });
-      setAuthToken(data.token);
-      showToast(`Signed in to the ${role} portal`, 'success', 'Portal Active');
-      params.onAuthenticated(data);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Demo login failed', 'error', 'Login Error');
-    }
-  };
-
   const handleGoogleAuth = async (
     role: string,
     extras?: { orgName?: string; licenseNo?: string; bloodGroup?: string },
@@ -410,41 +396,49 @@ export function bindLandingEvents(params: {
       } catch (err) {
         console.warn('Firestore profile sync deferred:', err);
       }
-      showToast(`Signed in via Google (${data.user.role})`, 'success', 'Firebase Authenticated');
-      params.onAuthenticated(data);
+      showToast(`Signed in via Google (${data.user.role.replace('_', ' ')})`, 'success', 'Firebase Authenticated');
+      await params.onAuthenticated(data);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Google Sign-In failed', 'error', 'Authentication Error');
     }
   };
 
-  document.getElementById('lp-hero-patient-demo')?.addEventListener('click', () => handleDemoRole('patient'));
-  document.querySelectorAll<HTMLElement>('[data-demo-role]').forEach((btn) => {
-    btn.addEventListener('click', () => handleDemoRole(btn.dataset.demoRole || 'patient'));
-  });
-
   const openLoginModal = (defaultRole = 'patient') => {
     const emailHints: Record<string, string> = {
-      patient: 'ananya.sharma@patient.medivault.org',
-      doctor: 'dr.vance@stjudemeridian.org',
-      hospital: 'admin@stjudemeridian.org',
-      laboratory: 'lab@apexdiagnostics.org',
-      pharmacy: 'rx@carepluspharmacy.org',
+      patient: 'patient@example.com',
+      doctor: 'doctor@clinic.org',
+      hospital: 'operations@hospital.org',
+      laboratory: 'diagnostics@lab.org',
+      pharmacy: 'dispensary@pharmacy.org',
+      super_admin: 'owner@medivault.org',
     };
+    const roleOptions = [
+      ['patient', 'Patient Portal'],
+      ['doctor', 'Doctor Portal'],
+      ['hospital', 'Hospital Portal'],
+      ['laboratory', 'Laboratory Portal'],
+      ['pharmacy', 'Pharmacy Portal'],
+      ['super_admin', 'Owner Admin Portal'],
+    ];
     openModal(
       `
       <div class="flex items-center justify-between mb-1">
         <h3 class="text-lg font-bold">Login to MediVault</h3>
         <button id="lp-modal-close" type="button" class="text-slate-400 hover:text-slate-700 dark:hover:text-white text-xl">&times;</button>
       </div>
-      <p class="text-xs text-slate-500 dark:text-slate-400 mb-4">Access your existing Patient, Doctor, Hospital, Lab, or Pharmacy account.</p>
+      <p class="text-xs text-slate-500 dark:text-slate-400 mb-4">Access your Patient, Doctor, Hospital, Lab, Pharmacy, or Owner Admin account.</p>
       <form id="lp-login-form" class="space-y-4">
         <div>
           <label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Portal Role</label>
           <select id="lp-login-role-sel" name="role" class="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm">
-            ${['patient', 'doctor', 'hospital', 'laboratory', 'pharmacy']
-              .map((r) => `<option value="${r}" ${r === defaultRole ? 'selected' : ''}>${r.charAt(0).toUpperCase() + r.slice(1)} Portal</option>`)
+            ${roleOptions
+              .map(([val, label]) => `<option value="${val}" ${val === defaultRole ? 'selected' : ''}>${label}</option>`)
               .join('')}
           </select>
+        </div>
+        <div id="lp-login-admin-claim-note" class="${defaultRole === 'super_admin' && !params.superAdminConfigured ? '' : 'hidden'} p-2.5 rounded-lg bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 text-xs text-teal-800 dark:text-teal-200 flex items-center justify-between gap-2">
+          <span>No Owner Admin password set yet?</span>
+          <button type="button" id="lp-login-to-claim-admin" class="font-bold underline whitespace-nowrap">Claim Admin Setup →</button>
         </div>
         <div>
           <label class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">Registered Email Address</label>
@@ -456,7 +450,6 @@ export function bindLandingEvents(params: {
         </div>
         <div class="flex items-center justify-between text-xs">
           <button type="button" id="lp-forgot-link" class="text-blue-600 dark:text-blue-400 hover:underline">Forgot password (OTP)?</button>
-          <span class="text-slate-500">Demo pw: <code class="font-mono">MediVault#2026</code></span>
         </div>
         <button type="submit" class="w-full mv-btn-primary py-2.5 rounded-xl text-sm font-semibold">Login</button>
         <div class="relative py-1">
@@ -481,15 +474,23 @@ export function bindLandingEvents(params: {
 
     const loginRoleSel = document.getElementById('lp-login-role-sel') as HTMLSelectElement | null;
     const loginEmailInp = document.getElementById('lp-login-email-input') as HTMLInputElement | null;
+    const adminClaimNote = document.getElementById('lp-login-admin-claim-note');
     loginRoleSel?.addEventListener('change', () => {
       if (loginEmailInp) loginEmailInp.placeholder = emailHints[loginRoleSel.value] || 'name@example.org';
+      if (adminClaimNote) {
+        adminClaimNote.classList.toggle('hidden', !(loginRoleSel.value === 'super_admin' && !params.superAdminConfigured));
+      }
     });
 
+    document.getElementById('lp-login-to-claim-admin')?.addEventListener('click', () => openAdminModal());
     document.getElementById('lp-google-login-btn')?.addEventListener('click', () => {
       void handleGoogleAuth(loginRoleSel?.value || defaultRole);
     });
     document.getElementById('lp-forgot-link')?.addEventListener('click', () => openForgotModal(loginRoleSel?.value || defaultRole));
-    document.getElementById('lp-switch-to-signup')?.addEventListener('click', () => openRegisterModal(loginRoleSel?.value || defaultRole));
+    document.getElementById('lp-switch-to-signup')?.addEventListener('click', () => {
+      const chosen = loginRoleSel?.value || 'patient';
+      openRegisterModal(chosen === 'super_admin' ? 'patient' : chosen);
+    });
     document.getElementById('lp-login-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target as HTMLFormElement);
@@ -500,7 +501,7 @@ export function bindLandingEvents(params: {
         });
         setAuthToken(data.token);
         showToast('Logged in successfully', 'success', 'Welcome Back');
-        params.onAuthenticated(data);
+        await params.onAuthenticated(data);
       } catch (err) {
         showToast(err instanceof Error ? err.message : 'Login failed', 'error', 'Authentication Failed');
       }
@@ -669,7 +670,7 @@ export function bindLandingEvents(params: {
         });
         setAuthToken(data.token);
         showToast('Account created successfully', 'success', 'Welcome to MediVault');
-        params.onAuthenticated(data);
+        await params.onAuthenticated(data);
       } catch (err) {
         showToast(err instanceof Error ? err.message : 'Registration failed', 'error', 'Registration Error');
       }
@@ -743,6 +744,17 @@ export function bindLandingEvents(params: {
       if (root) root.innerHTML = '';
     };
 
+    const googleOwnerBtn = `
+      <div class="relative py-1">
+        <div class="absolute inset-0 flex items-center"><div class="w-full border-t border-slate-200 dark:border-slate-800"></div></div>
+        <div class="relative flex justify-center text-[11px] uppercase"><span class="bg-white dark:bg-slate-900 px-2 text-slate-400">Or</span></div>
+      </div>
+      <button type="button" id="lp-google-admin-btn" class="w-full py-2.5 px-4 rounded-xl text-xs font-semibold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 flex items-center justify-center gap-2 transition-colors">
+        <svg class="w-4 h-4" viewBox="0 0 24 24"><path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"/><path fill="#34A853" d="M12 24c3.3 0 6.08-1.09 8.11-2.96l-3.88-3.05c-1.09.73-2.48 1.16-4.23 1.16-3.25 0-6-2.19-6.98-5.14H1.01v3.14C3.05 21.19 7.21 24 12 24Z"/><path fill="#FBBC05" d="M5.02 14.01c-.25-.73-.39-1.51-.39-2.31s.14-1.58.39-2.31V6.25H1.01A11.98 11.98 0 0 0 0 11.7c0 1.93.46 3.76 1.01 5.45l4.01-3.14Z"/><path fill="#EA4335" d="M12 4.65c1.8 0 3.41.62 4.68 1.83l3.51-3.51C18.07 1.09 15.3 0 12 0 7.21 0 3.05 2.81 1.01 6.85l4.01 3.14C6 7.04 8.75 4.65 12 4.65Z"/></svg>
+        Continue with Google (Owner Account)
+      </button>
+    `;
+
     if (!params.superAdminConfigured) {
       openModal(
         `
@@ -751,7 +763,7 @@ export function bindLandingEvents(params: {
           <button id="lp-modal-close" type="button" class="text-slate-400 hover:text-slate-700 dark:hover:text-white text-xl">&times;</button>
         </div>
         <p class="text-xs text-slate-600 dark:text-slate-400 mb-4">
-          Super Administrator access is restricted exclusively to the website owner. Claim one-time owner credentials below (or set <code class="font-mono">SUPER_ADMIN_EMAIL</code> & <code class="font-mono">SUPER_ADMIN_PASSWORD</code> in secrets).
+          Super Administrator access is restricted exclusively to the website owner. Claim one-time owner credentials below or sign in with your owner Google account.
         </p>
         <form id="lp-claim-admin-form" class="space-y-3.5">
           <div>
@@ -767,6 +779,7 @@ export function bindLandingEvents(params: {
             <input name="password" type="password" minlength="8" required class="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm" />
           </div>
           <button type="submit" class="w-full mv-btn-emerald py-2.5 rounded-xl text-sm font-semibold">Claim Owner Super Admin</button>
+          ${googleOwnerBtn}
         </form>
       `,
         closeRoot,
@@ -781,7 +794,7 @@ export function bindLandingEvents(params: {
           });
           setAuthToken(data.token);
           showToast('Super Administrator access provisioned', 'success', 'Owner Console Ready');
-          params.onAuthenticated(data);
+          await params.onAuthenticated(data);
         } catch (err) {
           showToast(err instanceof Error ? err.message : 'Claim failed', 'error');
         }
@@ -798,6 +811,7 @@ export function bindLandingEvents(params: {
           <input name="email" type="email" required placeholder="Owner email" class="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm" />
           <input name="password" type="password" required placeholder="Owner password" class="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm" />
           <button type="submit" class="w-full mv-btn-emerald py-2.5 rounded-xl text-sm font-semibold">Sign In as Owner</button>
+          ${googleOwnerBtn}
         </form>
       `,
         closeRoot,
@@ -812,12 +826,16 @@ export function bindLandingEvents(params: {
           });
           setAuthToken(data.token);
           showToast('Signed in to Super Administrator Console', 'success', 'Owner Authenticated');
-          params.onAuthenticated(data);
+          await params.onAuthenticated(data);
         } catch (err) {
           showToast(err instanceof Error ? err.message : 'Admin sign-in failed', 'error');
         }
       });
     }
+
+    document.getElementById('lp-google-admin-btn')?.addEventListener('click', () => {
+      void handleGoogleAuth('super_admin');
+    });
   };
 
   const openEmergencyVerifyModal = () => {
@@ -832,7 +850,7 @@ export function bindLandingEvents(params: {
       </p>
       <div id="lp-em-qr-scan-host" class="fixed -left-[9999px] top-0 w-72 h-72 opacity-0 pointer-events-none"></div>
       <form id="lp-em-verify-form" class="space-y-3">
-        <textarea id="lp-em-raw-input" name="rawPayload" rows="3" required placeholder='Paste QR JSON, Token ID (e.g. QR-...), or Patient ID (e.g. MV-PAT-2026-8841)' class="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono"></textarea>
+        <textarea id="lp-em-raw-input" name="rawPayload" rows="3" required placeholder='Paste QR JSON, Token ID (e.g. QR-...), or Patient ID (e.g. MV-PAT-2026-...)' class="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-mono"></textarea>
         <div class="flex flex-wrap gap-2">
           <button type="submit" class="flex-1 mv-btn-emerald py-2.5 px-4 rounded-xl text-sm font-semibold">Verify Emergency Profile</button>
           <label class="px-3.5 py-2.5 rounded-xl text-xs font-semibold border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer inline-flex items-center">
@@ -944,11 +962,15 @@ export function bindLandingEvents(params: {
   };
 
   document.getElementById('lp-nav-login')?.addEventListener('click', () => openLoginModal('patient'));
+  document.getElementById('lp-hero-login')?.addEventListener('click', () => openLoginModal('patient'));
   document.getElementById('lp-open-signup')?.addEventListener('click', () => openRegisterModal('patient'));
-  document.getElementById('lp-open-register')?.addEventListener('click', () => openRegisterModal('patient'));
+  document.getElementById('lp-hero-signup')?.addEventListener('click', () => openRegisterModal('patient'));
   document.getElementById('lp-spotlight-admin-btn')?.addEventListener('click', openAdminModal);
   document.getElementById('lp-open-emergency-verify')?.addEventListener('click', openEmergencyVerifyModal);
   document.querySelectorAll<HTMLElement>('[data-login-role]').forEach((btn) => {
     btn.addEventListener('click', () => openLoginModal(btn.dataset.loginRole || 'patient'));
+  });
+  document.querySelectorAll<HTMLElement>('[data-signup-role]').forEach((btn) => {
+    btn.addEventListener('click', () => openRegisterModal(btn.dataset.signupRole || 'patient'));
   });
 }

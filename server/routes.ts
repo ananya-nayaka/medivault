@@ -204,18 +204,38 @@ export function createApiRouter(): express.Router {
       return;
     }
     const normalizedEmail = email.trim().toLowerCase();
-    const pwHash = hashPassword(password);
-    const result = db
-      .prepare(
-        `INSERT INTO users (email, password_hash, role, full_name, phone, status) VALUES (?, ?, 'super_admin', ?, '', 'active')`,
-      )
-      .run(normalizedEmail, pwHash, (fullName || 'MediVault Owner').trim());
-    const userId = Number(result.lastInsertRowid);
     const ownerName = (fullName || 'MediVault Owner').trim();
+    const existingByEmail = db
+      .prepare(`SELECT id, password_hash, role FROM users WHERE email = ?`)
+      .get(normalizedEmail) as { id: number; password_hash: string; role: string } | undefined;
+
+    let userId: number;
+    if (existingByEmail) {
+      if (!verifyPassword(password, existingByEmail.password_hash)) {
+        res.status(409).json({
+          error: 'This email is already registered. Enter its current password to claim Owner Admin, or sign in with Google (Owner Account).',
+        });
+        return;
+      }
+      db.prepare(`UPDATE users SET role = 'super_admin', full_name = ?, status = 'active' WHERE id = ?`).run(
+        ownerName,
+        existingByEmail.id,
+      );
+      userId = existingByEmail.id;
+    } else {
+      const pwHash = hashPassword(password);
+      const result = db
+        .prepare(
+          `INSERT INTO users (email, password_hash, role, full_name, phone, status) VALUES (?, ?, 'super_admin', ?, '', 'active')`,
+        )
+        .run(normalizedEmail, pwHash, ownerName);
+      userId = Number(result.lastInsertRowid);
+    }
+
     const token = signSessionToken({ userId, role: 'super_admin', email: normalizedEmail, fullName: ownerName });
     logAudit({
       actorUserId: userId,
-      actorName: (fullName || 'MediVault Owner').trim(),
+      actorName: ownerName,
       actorRole: 'super_admin',
       action: 'CLAIM_SUPER_ADMIN',
       resource: `User#${userId}`,
@@ -224,7 +244,7 @@ export function createApiRouter(): express.Router {
     });
     res.status(201).json({
       token,
-      user: { id: userId, email: normalizedEmail, role: 'super_admin', full_name: (fullName || 'MediVault Owner').trim(), status: 'active' },
+      user: { id: userId, email: normalizedEmail, role: 'super_admin', full_name: ownerName, status: 'active' },
     });
   });
 
@@ -456,12 +476,27 @@ export function createApiRouter(): express.Router {
         | undefined;
 
       let newlyCreated = false;
+      const allowedOwnerEmail = (process.env.SUPER_ADMIN_EMAIL || 'ananya.nayaka1212@gmail.com').trim().toLowerCase();
       if (user) {
         if (role && user.role !== requestedRole) {
-          res.status(403).json({
-            error: `This Google email is already registered under the ${user.role.replace('_', ' ')} portal.`,
-          });
-          return;
+          if (requestedRole === 'super_admin' && normalizedEmail === allowedOwnerEmail) {
+            const existingOtherAdmin = db
+              .prepare(`SELECT id FROM users WHERE role = 'super_admin' AND id != ? LIMIT 1`)
+              .get(user.id);
+            if (!existingOtherAdmin) {
+              db.prepare(`UPDATE users SET role = 'super_admin', status = 'active' WHERE id = ?`).run(user.id);
+              user.role = 'super_admin';
+              user.status = 'active';
+            } else {
+              res.status(403).json({ error: 'Super Administrator is already configured under another account.' });
+              return;
+            }
+          } else {
+            res.status(403).json({
+              error: `This Google email is already registered under the ${user.role.replace('_', ' ')} portal.`,
+            });
+            return;
+          }
         }
         if (user.status !== 'active') {
           res.status(403).json({ error: `Account status is "${user.status}". Contact the Super Administrator.` });
@@ -474,7 +509,6 @@ export function createApiRouter(): express.Router {
       } else {
         if (requestedRole === 'super_admin') {
           const existingAdmin = db.prepare(`SELECT id FROM users WHERE role = 'super_admin' LIMIT 1`).get();
-          const allowedOwnerEmail = (process.env.SUPER_ADMIN_EMAIL || 'ananya.nayaka1212@gmail.com').trim().toLowerCase();
           if (existingAdmin || normalizedEmail !== allowedOwnerEmail) {
             res.status(403).json({ error: 'Super Administrator access is restricted to the platform owner.' });
             return;
@@ -585,41 +619,6 @@ export function createApiRouter(): express.Router {
     } catch (err) {
       res.status(500).json({ error: err instanceof Error ? err.message : 'Google Firebase authentication failed.' });
     }
-  });
-
-  // Demo quick-access strictly restricted to the 5 public portals (never super_admin)
-  router.post('/auth/demo-login', (req, res) => {
-    const { role } = req.body as { role?: string };
-    const demoEmails: Record<string, string> = {
-      patient: 'ananya.sharma@patient.medivault.org',
-      doctor: 'dr.vance@stjudemeridian.org',
-      hospital: 'admin@stjudemeridian.org',
-      laboratory: 'lab@apexdiagnostics.org',
-      pharmacy: 'rx@carepluspharmacy.org',
-    };
-    if (!role || !demoEmails[role]) {
-      res.status(403).json({ error: 'Demo quick login is not permitted for this role.' });
-      return;
-    }
-    const user = db.prepare(`SELECT id, email, role, full_name, status, avatar_url FROM users WHERE email = ?`).get(demoEmails[role]) as
-      | { id: number; email: string; role: string; full_name: string; status: string; avatar_url: string }
-      | undefined;
-    if (!user || user.status !== 'active') {
-      res.status(404).json({ error: 'Demo account unavailable.' });
-      return;
-    }
-    db.prepare(`UPDATE users SET last_login = datetime('now') WHERE id = ?`).run(user.id);
-    const token = signSessionToken({ userId: user.id, role: user.role, email: user.email, fullName: user.full_name });
-    logAudit({
-      actorUserId: user.id,
-      actorName: user.full_name,
-      actorRole: user.role,
-      action: 'DEMO_LOGIN',
-      resource: `User#${user.id}`,
-      details: `Entered ${role} portal via demo switcher.`,
-      ipAddress: req.ip,
-    });
-    res.json({ token, user });
   });
 
   router.post('/auth/request-otp', (req, res) => {
@@ -1353,7 +1352,7 @@ export function createApiRouter(): express.Router {
     if (!tokenRow) {
       res.status(404).json({
         error: tokenId
-          ? `QR token (${tokenId}) was not found in the active vault. Re-download the patient's current QR PNG or verify using Patient ID${embeddedPatientUid ? ` (${embeddedPatientUid})` : ' (e.g. MV-PAT-2026-8841)'}.`
+          ? `QR token (${tokenId}) was not found in the active vault. Re-download the patient's current QR PNG or verify using Patient ID${embeddedPatientUid ? ` (${embeddedPatientUid})` : ''}.`
           : `No active QR card found for Patient ID ${patientUidLookup}.`,
         suggestedPatientUid: embeddedPatientUid || undefined,
       });

@@ -198,12 +198,22 @@ function render(): void {
       },
       onRerenderLanding: () => render(),
       onAuthenticated: async (session: AuthSession) => {
-        state.user = session.user;
-        state.activeTab = 'dashboard';
-        state.navHistory = [];
-        state.doctorChart = null;
-        await fetchPortalData();
-        render();
+        try {
+          state.user = session.user;
+          if (session.user.role === 'super_admin') {
+            state.superAdminConfigured = true;
+          }
+          state.activeTab = 'dashboard';
+          state.navHistory = [];
+          state.doctorChart = null;
+          await fetchPortalData();
+          render();
+        } catch (err) {
+          state.user = null;
+          state.portalData = null;
+          render();
+          throw err;
+        }
       },
     });
     return;
@@ -226,7 +236,15 @@ function render(): void {
   } else if (state.user.role === 'pharmacy') {
     bodyHtml = renderPharmacyView(state.portalData as PharmacyData, state.activeTab);
   } else if (state.user.role === 'super_admin') {
-    bodyHtml = renderAdminView(state.portalData as AdminData, state.activeTab, state.searchQuery);
+    const adminFallback: AdminData = {
+      counts: {},
+      users: [],
+      auditLogs: [],
+      hospitals: [],
+      laboratories: [],
+      pharmacies: [],
+    };
+    bodyHtml = renderAdminView((state.portalData as AdminData) || adminFallback, state.activeTab, state.searchQuery);
   }
 
   const canGoBack = state.navHistory.length > 0 || state.activeTab !== 'dashboard';

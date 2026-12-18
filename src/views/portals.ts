@@ -100,7 +100,10 @@ export function renderHospitalView(data: HospitalData, tab: string, searchQuery:
     return `
       <div class="space-y-6">
         <h1 class="text-2xl font-bold">Doctor Management & Live Availability</h1>
-        <div class="grid md:grid-cols-2 gap-5">
+        ${
+          data.doctors.length === 0
+            ? `<div class="mv-card p-8 text-center text-sm text-slate-500">No physicians affiliated with this hospital yet.</div>`
+            : `<div class="grid md:grid-cols-2 gap-5">
           ${data.doctors
             .map(
               (d) => `
@@ -125,7 +128,8 @@ export function renderHospitalView(data: HospitalData, tab: string, searchQuery:
             `,
             )
             .join('')}
-        </div>
+        </div>`
+        }
       </div>
     `;
   }
@@ -141,9 +145,12 @@ export function renderHospitalView(data: HospitalData, tab: string, searchQuery:
               <tr><th class="pb-3">Time</th><th class="pb-3">Patient</th><th class="pb-3">Doctor</th><th class="pb-3">Reason</th><th class="pb-3">Status</th><th class="pb-3 text-right">Update</th></tr>
             </thead>
             <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
-              ${filtered
-                .map(
-                  (a) => `
+              ${
+                filtered.length === 0
+                  ? `<tr><td colspan="6" class="py-8 text-center text-sm text-slate-500">No appointments scheduled yet.</td></tr>`
+                  : filtered
+                      .map(
+                        (a) => `
                   <tr>
                     <td class="py-3 font-mono text-xs tabular-nums">${esc(a.scheduled_at)}</td>
                     <td class="py-3 font-semibold">${esc(a.patient_name)} <span class="font-mono text-xs text-slate-500">(${esc(a.patient_uid)})</span></td>
@@ -159,8 +166,9 @@ export function renderHospitalView(data: HospitalData, tab: string, searchQuery:
                     </td>
                   </tr>
                 `,
-                )
-                .join('')}
+                      )
+                      .join('')
+              }
             </tbody>
           </table>
         </div>
@@ -177,11 +185,15 @@ export function renderHospitalView(data: HospitalData, tab: string, searchQuery:
             <tr><th class="pb-3">Timestamp</th><th class="pb-3">Actor</th><th class="pb-3">Action</th><th class="pb-3">Details</th></tr>
           </thead>
           <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
-            ${data.logs
-              .map(
-                (l) => `<tr><td class="py-2.5 font-mono tabular-nums">${esc(String(l.created_at).slice(0, 19))}</td><td class="py-2.5 font-semibold">${esc(l.actor_name)}</td><td class="py-2.5 font-mono">${esc(l.action)}</td><td class="py-2.5">${esc(l.details)}</td></tr>`,
-              )
-              .join('')}
+            ${
+              data.logs.length === 0
+                ? `<tr><td colspan="4" class="py-8 text-center text-sm text-slate-500">No activity events recorded yet.</td></tr>`
+                : data.logs
+                    .map(
+                      (l) => `<tr><td class="py-2.5 font-mono tabular-nums">${esc(String(l.created_at).slice(0, 19))}</td><td class="py-2.5 font-semibold">${esc(l.actor_name)}</td><td class="py-2.5 font-mono">${esc(l.action)}</td><td class="py-2.5">${esc(l.details)}</td></tr>`,
+                    )
+                    .join('')
+            }
           </tbody>
         </table>
       </div>
@@ -291,22 +303,28 @@ export function bindHospitalEvents(data: HospitalData, tab: string, onRefresh: (
             // fall through to error display
           }
         }
-        const fallbackUid = parsedUid || 'MV-PAT-2026-8841';
+        const fallbackUid = parsedUid;
         if (out) {
           out.innerHTML = `
             <div class="p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300 text-xs space-y-2 break-words">
               <div>${esc(err instanceof Error ? err.message : 'Failed')}</div>
-              <button type="button" id="hosp-qr-fallback-uid" data-uid="${esc(fallbackUid)}" class="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-red-200 dark:border-red-800 text-slate-800 dark:text-slate-100 font-semibold hover:bg-red-100/60">
-                Verify by Patient ID (${esc(fallbackUid)}) →
-              </button>
+              ${
+                fallbackUid
+                  ? `<button type="button" id="hosp-qr-fallback-uid" data-uid="${esc(fallbackUid)}" class="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-red-200 dark:border-red-800 text-slate-800 dark:text-slate-100 font-semibold hover:bg-red-100/60">
+                       Verify by Patient ID (${esc(fallbackUid)}) →
+                     </button>`
+                  : ''
+              }
             </div>
           `;
-          document.getElementById('hosp-qr-fallback-uid')?.addEventListener('click', (ev) => {
-            const uid = (ev.currentTarget as HTMLElement).dataset.uid || fallbackUid;
-            const inp = document.getElementById('hosp-qr-payload-input') as HTMLTextAreaElement | null;
-            if (inp) inp.value = uid;
-            void verifyHospitalQr(uid);
-          });
+          if (fallbackUid) {
+            document.getElementById('hosp-qr-fallback-uid')?.addEventListener('click', (ev) => {
+              const uid = (ev.currentTarget as HTMLElement).dataset.uid || fallbackUid;
+              const inp = document.getElementById('hosp-qr-payload-input') as HTMLTextAreaElement | null;
+              if (inp) inp.value = uid;
+              void verifyHospitalQr(uid);
+            });
+          }
         }
       }
     };
@@ -424,9 +442,12 @@ export function renderLabView(data: LabData, tab: string): string {
 
       <div class="mv-card p-6 space-y-4">
         <h3 class="text-base font-bold">Incoming Diagnostic Requests</h3>
-        ${data.requests
-          .map(
-            (r) => `
+        ${
+          data.requests.length === 0
+            ? `<div class="py-8 text-center text-sm text-slate-500">No incoming diagnostic requests yet.</div>`
+            : data.requests
+                .map(
+                  (r) => `
             <div class="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-3">
               <div class="flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -451,8 +472,9 @@ export function renderLabView(data: LabData, tab: string): string {
               }
             </div>
           `,
-          )
-          .join('')}
+                )
+                .join('')
+        }
       </div>
     </div>
   `;
@@ -516,9 +538,12 @@ export function renderPharmacyView(data: PharmacyData, tab: string): string {
               <tr><th class="pb-3">Medication</th><th class="pb-3">Stock</th><th class="pb-3">Availability</th><th class="pb-3 text-right">Quick Restock</th></tr>
             </thead>
             <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
-              ${inventory
-                .map(
-                  (item, idx) => `
+              ${
+                inventory.length === 0
+                  ? `<tr><td colspan="4" class="py-8 text-center text-sm text-slate-500">No inventory items configured yet.</td></tr>`
+                  : inventory
+                      .map(
+                        (item, idx) => `
                   <tr>
                     <td class="py-3 font-semibold">${esc(item.name)}</td>
                     <td class="py-3 font-mono tabular-nums">${esc(item.stock)} ${esc(item.unit)}</td>
@@ -528,8 +553,9 @@ export function renderPharmacyView(data: PharmacyData, tab: string): string {
                     </td>
                   </tr>
                 `,
-                )
-                .join('')}
+                      )
+                      .join('')
+              }
             </tbody>
           </table>
         </div>
@@ -549,10 +575,13 @@ export function renderPharmacyView(data: PharmacyData, tab: string): string {
 
       <div class="mv-card p-6 space-y-4">
         <h3 class="text-base font-bold">Digital Prescription Inbox (${data.prescriptions.length})</h3>
-        ${data.prescriptions
-          .map((rx) => {
-            const meds = (rx.medications as Array<Record<string, string>>) || [];
-            return `
+        ${
+          data.prescriptions.length === 0
+            ? `<div class="py-8 text-center text-sm text-slate-500">No digital prescriptions routed to this pharmacy yet.</div>`
+            : data.prescriptions
+                .map((rx) => {
+                  const meds = (rx.medications as Array<Record<string, string>>) || [];
+                  return `
               <div class="p-4 rounded-xl border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <div class="text-xs font-mono text-blue-600">RX-${esc(rx.id)} · ${esc(rx.patient_uid)} · ${esc(rx.status)}</div>
@@ -571,8 +600,9 @@ export function renderPharmacyView(data: PharmacyData, tab: string): string {
                 </div>
               </div>
             `;
-          })
-          .join('')}
+                })
+                .join('')
+        }
       </div>
     </div>
   `;
@@ -622,7 +652,12 @@ export interface AdminData {
 }
 
 export function renderAdminView(data: AdminData, tab: string, searchQuery: string): string {
-  const c = data.counts;
+  const c = data?.counts || {};
+  const users = data?.users || [];
+  const auditLogs = data?.auditLogs || [];
+  const hospitals = data?.hospitals || [];
+  const laboratories = data?.laboratories || [];
+  const pharmacies = data?.pharmacies || [];
   const q = searchQuery.toLowerCase();
 
   if (tab === 'dashboard') {
@@ -639,18 +674,18 @@ export function renderAdminView(data: AdminData, tab: string, searchQuery: strin
 
         <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
           ${[
-            ['Total Users', c.totalUsers],
-            ['Patients', c.patients],
-            ['Doctors', c.doctors],
-            ['Hospitals', c.hospitals],
-            ['Laboratories', c.laboratories],
-            ['Pharmacies', c.pharmacies],
-            ['Active Users', c.activeUsers],
-            ['Pending Verify', c.pendingVerification],
-            ['Appointments', c.appointments],
-            ['Medical Reports', c.reports],
-            ['Consent Grants', c.consents],
-            ['Audit Events', data.auditLogs.length],
+            ['Total Users', c.totalUsers ?? 0],
+            ['Patients', c.patients ?? 0],
+            ['Doctors', c.doctors ?? 0],
+            ['Hospitals', c.hospitals ?? 0],
+            ['Laboratories', c.laboratories ?? 0],
+            ['Pharmacies', c.pharmacies ?? 0],
+            ['Active Users', c.activeUsers ?? 0],
+            ['Pending Verify', c.pendingVerification ?? 0],
+            ['Appointments', c.appointments ?? 0],
+            ['Medical Reports', c.reports ?? 0],
+            ['Consent Grants', c.consents ?? 0],
+            ['Audit Events', auditLogs.length],
           ]
             .map(
               ([label, val]) => `
@@ -678,7 +713,7 @@ export function renderAdminView(data: AdminData, tab: string, searchQuery: strin
   }
 
   if (tab === 'users') {
-    const filtered = data.users.filter((u) => !q || `${u.full_name} ${u.email} ${u.role}`.toLowerCase().includes(q));
+    const filtered = users.filter((u) => !q || `${u.full_name} ${u.email} ${u.role}`.toLowerCase().includes(q));
     return `
       <div class="space-y-6">
         <div class="flex flex-wrap items-center justify-between gap-3">
@@ -699,9 +734,12 @@ export function renderAdminView(data: AdminData, tab: string, searchQuery: strin
               <tr><th class="pb-3">Name</th><th class="pb-3">Email</th><th class="pb-3">Role</th><th class="pb-3">Status</th><th class="pb-3 text-right">Account Control</th></tr>
             </thead>
             <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
-              ${filtered
-                .map(
-                  (u) => `
+              ${
+                filtered.length === 0
+                  ? `<tr><td colspan="5" class="py-8 text-center text-sm text-slate-500">No users match the current filter.</td></tr>`
+                  : filtered
+                      .map(
+                        (u) => `
                   <tr data-adm-role="${esc(u.role)}">
                     <td class="py-3 font-semibold">${esc(u.full_name)}</td>
                     <td class="py-3 font-mono text-xs">${esc(u.email)}</td>
@@ -720,8 +758,9 @@ export function renderAdminView(data: AdminData, tab: string, searchQuery: strin
                     </td>
                   </tr>
                 `,
-                )
-                .join('')}
+                      )
+                      .join('')
+              }
             </tbody>
           </table>
         </div>
@@ -735,35 +774,50 @@ export function renderAdminView(data: AdminData, tab: string, searchQuery: strin
         <h1 class="text-2xl font-bold">Hospitals, Laboratories & Pharmacies</h1>
         <div class="grid lg:grid-cols-3 gap-6">
           <div class="mv-card p-6">
-            <h3 class="text-base font-bold mb-3">Hospitals (${data.hospitals.length})</h3>
-            ${data.hospitals.map((h) => `<div class="py-2 border-b border-slate-100 dark:border-slate-800 text-xs"><div class="font-bold text-sm">${esc(h.name)}</div><div>Reg: ${esc(h.registration_no)} · Beds: ${esc(h.bed_capacity)}</div></div>`).join('')}
+            <h3 class="text-base font-bold mb-3">Hospitals (${hospitals.length})</h3>
+            ${
+              hospitals.length === 0
+                ? `<div class="py-4 text-xs text-slate-500">No hospitals registered yet.</div>`
+                : hospitals.map((h) => `<div class="py-2 border-b border-slate-100 dark:border-slate-800 text-xs"><div class="font-bold text-sm">${esc(h.name)}</div><div>Reg: ${esc(h.registration_no)} · Beds: ${esc(h.bed_capacity)}</div></div>`).join('')
+            }
           </div>
           <div class="mv-card p-6">
-            <h3 class="text-base font-bold mb-3">Laboratories (${data.laboratories.length})</h3>
-            ${data.laboratories.map((l) => `<div class="py-2 border-b border-slate-100 dark:border-slate-800 text-xs"><div class="font-bold text-sm">${esc(l.name)}</div><div>Accreditation: ${esc(l.accreditation_no)}</div></div>`).join('')}
+            <h3 class="text-base font-bold mb-3">Laboratories (${laboratories.length})</h3>
+            ${
+              laboratories.length === 0
+                ? `<div class="py-4 text-xs text-slate-500">No laboratories registered yet.</div>`
+                : laboratories.map((l) => `<div class="py-2 border-b border-slate-100 dark:border-slate-800 text-xs"><div class="font-bold text-sm">${esc(l.name)}</div><div>Accreditation: ${esc(l.accreditation_no)}</div></div>`).join('')
+            }
           </div>
           <div class="mv-card p-6">
-            <h3 class="text-base font-bold mb-3">Pharmacies (${data.pharmacies.length})</h3>
-            ${data.pharmacies.map((p) => `<div class="py-2 border-b border-slate-100 dark:border-slate-800 text-xs"><div class="font-bold text-sm">${esc(p.name)}</div><div>License: ${esc(p.license_no)}</div></div>`).join('')}
+            <h3 class="text-base font-bold mb-3">Pharmacies (${pharmacies.length})</h3>
+            ${
+              pharmacies.length === 0
+                ? `<div class="py-4 text-xs text-slate-500">No pharmacies registered yet.</div>`
+                : pharmacies.map((p) => `<div class="py-2 border-b border-slate-100 dark:border-slate-800 text-xs"><div class="font-bold text-sm">${esc(p.name)}</div><div>License: ${esc(p.license_no)}</div></div>`).join('')
+            }
           </div>
         </div>
       </div>
     `;
   }
 
+  const filteredLogs = auditLogs.filter((l) => !q || `${l.actor_name} ${l.action} ${l.details}`.toLowerCase().includes(q));
   return `
     <div class="space-y-6">
-      <h1 class="text-2xl font-bold">System Security Audit Logs (${data.auditLogs.length})</h1>
+      <h1 class="text-2xl font-bold">System Security Audit Logs (${auditLogs.length})</h1>
       <div class="mv-card p-6 overflow-x-auto">
         <table class="w-full text-left text-xs">
           <thead class="text-slate-500 border-b border-slate-200 dark:border-slate-800">
             <tr><th class="pb-3">Timestamp</th><th class="pb-3">Actor</th><th class="pb-3">Action</th><th class="pb-3">Resource</th><th class="pb-3">Consent</th><th class="pb-3">Details</th></tr>
           </thead>
           <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
-            ${data.auditLogs
-              .filter((l) => !q || `${l.actor_name} ${l.action} ${l.details}`.toLowerCase().includes(q))
-              .map(
-                (l) => `
+            ${
+              filteredLogs.length === 0
+                ? `<tr><td colspan="6" class="py-8 text-center text-sm text-slate-500">No security audit events recorded yet.</td></tr>`
+                : filteredLogs
+                    .map(
+                      (l) => `
                 <tr>
                   <td class="py-2.5 font-mono tabular-nums">${esc(String(l.created_at).slice(0, 19))}</td>
                   <td class="py-2.5 font-semibold">${esc(l.actor_name)} (${esc(l.actor_role)})</td>
@@ -773,8 +827,9 @@ export function renderAdminView(data: AdminData, tab: string, searchQuery: strin
                   <td class="py-2.5">${esc(l.details)}</td>
                 </tr>
               `,
-              )
-              .join('')}
+                    )
+                    .join('')
+            }
           </tbody>
         </table>
       </div>
@@ -784,6 +839,8 @@ export function renderAdminView(data: AdminData, tab: string, searchQuery: strin
 
 export function bindAdminEvents(data: AdminData, tab: string, onRefresh: () => Promise<void>): void {
   clearPortalCharts();
+  const c = data?.counts || {};
+  const auditLogs = data?.auditLogs || [];
   if (tab === 'dashboard') {
     const c1 = document.getElementById('adm-roles-chart') as HTMLCanvasElement | null;
     if (c1) {
@@ -795,11 +852,11 @@ export function bindAdminEvents(data: AdminData, tab: string, onRefresh: () => P
             datasets: [
               {
                 data: [
-                  data.counts.patients,
-                  data.counts.doctors,
-                  data.counts.hospitals,
-                  data.counts.laboratories,
-                  data.counts.pharmacies,
+                  c.patients ?? 0,
+                  c.doctors ?? 0,
+                  c.hospitals ?? 0,
+                  c.laboratories ?? 0,
+                  c.pharmacies ?? 0,
                 ],
                 backgroundColor: ['#0B5ED7', '#0D9488', '#3B82F6', '#10B981', '#6366F1'],
               },
@@ -819,7 +876,7 @@ export function bindAdminEvents(data: AdminData, tab: string, onRefresh: () => P
             datasets: [
               {
                 label: 'Platform Volume',
-                data: [data.counts.appointments, data.counts.reports, data.counts.consents, data.auditLogs.length],
+                data: [c.appointments ?? 0, c.reports ?? 0, c.consents ?? 0, auditLogs.length],
                 backgroundColor: '#0B5ED7',
                 borderRadius: 6,
               },

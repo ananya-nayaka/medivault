@@ -94,6 +94,13 @@ export function renderPatientView(data: PatientOverviewData, tab: string, search
   const q = searchQuery.trim().toLowerCase();
   const p = data.profile;
   const firstName = (p.full_name || 'Patient').split(' ')[0];
+  const patientInitials =
+    (p.full_name || 'MV')
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() || '')
+      .join('') || 'MV';
   const pendingConsents = data.consents.filter((c) => c.status === 'Pending');
   const upcomingApts = data.appointments.filter((a) => a.status === 'Scheduled' || a.status === 'Confirmed');
   const takenCount = data.schedules.filter((s) => s.adherence_status === 'Taken').length;
@@ -419,8 +426,12 @@ export function renderPatientView(data: PatientOverviewData, tab: string, search
               <span class="font-mono text-xs bg-white/15 px-2.5 py-1 rounded-lg">${esc(p.blood_group)}</span>
             </div>
             <div class="flex items-center gap-4 my-5">
-              <img src="${esc(p.photo_url || '/src/assets/images/avatar_patient_demo_1797502845853.jpg')}" alt="${esc(p.full_name)}" referrerpolicy="no-referrer"
-                class="w-16 h-16 rounded-2xl object-cover border border-white/25 bg-slate-800" />
+              ${
+                p.photo_url
+                  ? `<img src="${esc(p.photo_url)}" alt="${esc(p.full_name)}" referrerpolicy="no-referrer"
+                       class="w-16 h-16 rounded-2xl object-cover border border-white/25 bg-slate-800" />`
+                  : `<span class="w-16 h-16 rounded-2xl border border-white/25 bg-gradient-to-br from-sky-400/35 to-blue-600/45 text-white text-lg font-extrabold flex items-center justify-center shrink-0">${esc(patientInitials)}</span>`
+              }
               <div class="min-w-0 flex-1">
                 <div class="text-lg font-bold truncate">${esc(p.full_name)}</div>
                 <div class="text-xs font-mono text-sky-200">${esc(p.patient_uid)}</div>
@@ -534,8 +545,12 @@ export function renderPatientView(data: PatientOverviewData, tab: string, search
               <div class="mt-6 grid sm:grid-cols-12 gap-6 items-center">
                 <div class="sm:col-span-7 space-y-4">
                   <div class="flex items-center gap-4">
-                    <img src="${esc(p.photo_url || '/src/assets/images/avatar_patient_demo_1797502845853.jpg')}" alt="${esc(p.full_name)}" referrerpolicy="no-referrer"
-                      class="w-20 h-20 rounded-2xl object-cover border-2 border-white/30 bg-slate-800" />
+                    ${
+                      p.photo_url
+                        ? `<img src="${esc(p.photo_url)}" alt="${esc(p.full_name)}" referrerpolicy="no-referrer"
+                             class="w-20 h-20 rounded-2xl object-cover border-2 border-white/30 bg-slate-800" />`
+                        : `<span class="w-20 h-20 rounded-2xl border-2 border-white/30 bg-gradient-to-br from-sky-400/35 to-blue-600/45 text-white text-xl font-extrabold flex items-center justify-center shrink-0">${esc(patientInitials)}</span>`
+                    }
                     <div>
                       <div class="text-xl font-bold">${esc(p.full_name)}</div>
                       <div class="font-mono text-sm text-teal-200">${esc(p.patient_uid)}</div>
@@ -823,9 +838,13 @@ export function renderPatientView(data: PatientOverviewData, tab: string, search
                 <div>
                   <label class="block text-xs font-medium mb-1">Select Physician</label>
                   <select name="doctorId" required class="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm">
-                    ${data.doctors
-                      .map((d) => `<option value="${esc(d.id)}">${esc(d.full_name)} · ${esc(d.specialization)}</option>`)
-                      .join('')}
+                    ${
+                      data.doctors.length === 0
+                        ? `<option value="">No physicians registered yet</option>`
+                        : data.doctors
+                            .map((d) => `<option value="${esc(d.id)}">${esc(d.full_name)} · ${esc(d.specialization)}</option>`)
+                            .join('')
+                    }
                   </select>
                 </div>
                 <div>
